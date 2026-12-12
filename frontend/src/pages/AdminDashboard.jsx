@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import './AdminDashboard.css';
 import { DashboardLayout } from '../components/layouts/DashboardLayout';
+import { PaginatedTable } from '../components/common/PaginatedTable';
 import { DonationTrackingModal } from '../components/common/DonationTrackingModal';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import * as govService from '../services/governance.service';
@@ -73,6 +75,44 @@ const DEFAULT_PLATFORM_USERS = [
     createdAt: '2024-03-05T08:10:00.000Z',
   },
 ];
+
+const formatAuditLabel = (value) => value
+  .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+  .replace(/_/g, ' ')
+  .toLowerCase()
+  .replace(/^./, (letter) => letter.toUpperCase());
+
+function AuditMetadata({ metadata }) {
+  let details = metadata;
+  if (typeof details === 'string') {
+    try {
+      details = JSON.parse(details);
+    } catch {
+      // Older log entries may contain plain text instead of structured metadata.
+    }
+  }
+
+  if (details == null || details === '' || (typeof details === 'object' && Object.keys(details).length === 0)) {
+    return <span>No additional details</span>;
+  }
+  if (typeof details === 'boolean') return <span>{details ? 'Yes' : 'No'}</span>;
+  if (typeof details !== 'object') {
+    return <span>{typeof details === 'string' && /^[A-Z][A-Z0-9_]*$/.test(details) ? formatAuditLabel(details) : String(details)}</span>;
+  }
+  if (Array.isArray(details)) {
+    return <ul style={{ margin: 0, paddingLeft: '18px' }}>{details.map((value, index) => <li key={index}><AuditMetadata metadata={value} /></li>)}</ul>;
+  }
+  return (
+    <dl style={{ margin: 0, display: 'grid', gap: '4px' }}>
+      {Object.entries(details).map(([key, value]) => (
+        <div key={key}>
+          <dt style={{ display: 'inline', fontWeight: 600, color: 'var(--text-dark)' }}>{formatAuditLabel(key)}: </dt>
+          <dd style={{ display: 'inline', margin: 0 }}><AuditMetadata metadata={value} /></dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 export function AdminDashboard() {
   const { currentUser, user, updateProfile } = useAuth();
@@ -269,6 +309,7 @@ export function AdminDashboard() {
   const [releaseSearchQuery, setReleaseSearchQuery] = useState('');
   const [releaseStatusFilter, setReleaseStatusFilter] = useState('ALL');
   const [releasePage, setReleasePage] = useState(1);
+  const [releaseView, setReleaseView] = useState('grid');
 
   // Sprint 7 Reports State
   const [reportType, setReportType] = useState('donations'); // 'donations' | 'beneficiaries' | 'transactions' | 'audit'
@@ -462,7 +503,7 @@ export function AdminDashboard() {
   const handleAdminFinalizeDispute = async (campaignId, title) => {
     if (
       !window.confirm(
-        `Finalize governance dispute for "${title || campaignId}"?\n\nThis will compute weighted donor votes. If rejected, automated refunds will be initiated to all contributing donors.`
+        `Finalize governance dispute for "${title || campaignId}"?\n\nThis will compute one final vote per donating donor. If rejected, automated refunds will be initiated to all contributing donors.`
       )
     ) {
       return;
@@ -531,7 +572,7 @@ export function AdminDashboard() {
     ].filter(Boolean).join(' ').toLowerCase();
     return searchable.includes(query);
   });
-  const RELEASE_PAGE_SIZE = 10;
+  const RELEASE_PAGE_SIZE = 2;
   const releasePageCount = Math.max(1, Math.ceil(filteredReleaseItems.length / RELEASE_PAGE_SIZE));
   const currentReleasePage = Math.min(releasePage, releasePageCount);
   const visibleReleaseItems = filteredReleaseItems.slice((currentReleasePage - 1) * RELEASE_PAGE_SIZE, currentReleasePage * RELEASE_PAGE_SIZE);
@@ -1343,7 +1384,7 @@ export function AdminDashboard() {
 
             <div className="bridge-card" style={{ overflow: 'hidden' }}>
               <div className="table-responsive">
-                <table style={{ width: '100%', minWidth: '600px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '600px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)' }}>
                       <th style={{ padding: '14px 20px', fontWeight: 600, color: 'var(--text-muted)' }}>Organization</th>
@@ -1410,7 +1451,7 @@ export function AdminDashboard() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </PaginatedTable>
               </div>
             </div>
           </div>
@@ -1438,7 +1479,7 @@ export function AdminDashboard() {
 
             <div className="bridge-card" style={{ overflow: 'hidden' }}>
               <div className="table-responsive">
-                <table style={{ width: '100%', minWidth: '600px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '600px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)' }}>
                       <th style={{ padding: '14px 20px', fontWeight: 600, color: 'var(--text-muted)' }}>Title</th>
@@ -1531,7 +1572,7 @@ export function AdminDashboard() {
                       ))
                     )}
                   </tbody>
-                </table>
+                </PaginatedTable>
               </div>
             </div>
           </div>
@@ -1570,7 +1611,7 @@ export function AdminDashboard() {
 
           <div className="bridge-card" style={{ overflow: 'hidden' }}>
             <div className="table-responsive">
-              <table style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+              <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                     <th style={{ padding: '14px 16px', fontWeight: 600 }}>Date</th>
@@ -1591,7 +1632,7 @@ export function AdminDashboard() {
                       </td>
                     </tr>
                   ) : (
-                    donations.slice(0, 5).map((d, idx) => {
+                    donations.map((d, idx) => {
                       const hash = d.blockchainTxHash || d.txHash || d.razorpayPaymentId;
                       const shortHash = hash ? `${hash.substring(0, 8)}...${hash.substring(hash.length - 6)}` : 'Verified';
                       return (
@@ -1655,7 +1696,7 @@ export function AdminDashboard() {
                     })
                   )}
                 </tbody>
-              </table>
+              </PaginatedTable>
             </div>
           </div>
         </div>
@@ -1718,9 +1759,16 @@ export function AdminDashboard() {
                 <option value="RELEASED">Released</option>
               </select>
               <span style={{ color: 'var(--text-muted)', fontSize: '0.84rem' }}>{filteredReleaseItems.length} campaigns</span>
+              <div role="group" aria-label="Fund release view" style={{ display: 'flex', gap: 8 }}>
+                {['list', 'grid'].map((view) => (
+                  <button key={view} type="button" className={releaseView === view ? 'btn-primary' : 'btn-secondary'} aria-pressed={releaseView === view} onClick={() => setReleaseView(view)} style={{ padding: '7px 12px' }}>
+                    {view === 'list' ? '☰ List view' : '▦ Grid view'}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div style={{ maxWidth: 900, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
-              <span style={{ color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
+              <span aria-live="polite" style={{ color: 'var(--text-muted)', fontSize: '0.84rem' }}>
                 {filteredReleaseItems.length === 0 ? 'No matching campaigns' : `Showing ${(currentReleasePage - 1) * RELEASE_PAGE_SIZE + 1}–${Math.min(currentReleasePage * RELEASE_PAGE_SIZE, filteredReleaseItems.length)} of ${filteredReleaseItems.length}`}
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1731,6 +1779,7 @@ export function AdminDashboard() {
             </div>
             {releaseItems.length === 0 && <p style={{ color: 'var(--text-muted)' }}>There are no campaigns awaiting release or recorded as released.</p>}
             {releaseItems.length > 0 && filteredReleaseItems.length === 0 && <p style={{ color: 'var(--text-muted)' }}>No campaigns match this search and filter.</p>}
+            <div className={`admin-release-cards admin-release-cards--${releaseView}`}>
             {visibleReleaseItems.map((request) => {
               const id = request._id || request.id;
               const isThisReleasing = releasingRequestId === String(id);
@@ -1744,8 +1793,8 @@ export function AdminDashboard() {
                 : !hasEscrowFunds
                   ? { backgroundColor: '#fef0c7', color: '#93370d' }
                   : { backgroundColor: '#d1fadf', color: '#027a48' };
-              return <div className="bridge-card" key={id} style={{ padding: 'clamp(20px, 3vw, 28px)', maxWidth: '640px', marginBottom: 16 }}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px', marginBottom: '20px', fontSize: '0.9rem' }}>
+              return <div className="bridge-card admin-release-card" key={id}>
+                <div className="admin-release-card-details">
                   <div><div style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>CAMPAIGN</div><div style={{ fontWeight: 700, color: 'var(--text-dark)' }}>{request.title}</div></div>
                   <div><div style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>APPROVED LIMIT</div><div style={{ fontWeight: 800, fontSize: '1.1rem', color: 'var(--primary-green)' }}>₹ {Number(request.approvedAmount || 0).toLocaleString('en-IN')}</div></div>
                   <div><div style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>DONATED TO ESCROW</div><div style={{ fontWeight: 700, color: 'var(--text-dark)' }}>₹ {collectedInr.toLocaleString('en-IN')}</div></div>
@@ -1757,6 +1806,7 @@ export function AdminDashboard() {
                 {isReleased && <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem', wordBreak: 'break-all', marginTop: 10 }}>Transaction: {request.releaseTxHash}</div>}
               </div>;
             })}
+            </div>
           </div>
 
           {/* SECTION 4: Suspicious Campaign Reports & Democratic Governance Supervision */}
@@ -1767,7 +1817,7 @@ export function AdminDashboard() {
                   <span>⚖️</span> Suspicious Campaign Governance & Democratic Dispute Supervision
                 </h2>
                 <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', margin: '4px 0 0 0' }}>
-                  Supervise community-flagged campaigns, configure automated freeze thresholds, review beneficiary evidence, and finalize donor-weighted votes.
+                  Supervise community-flagged campaigns, configure automated freeze thresholds, review beneficiary evidence, and finalize Genuine / Fraud donor votes.
                 </p>
               </div>
               <span className="badge-pending" style={{ fontSize: '0.78rem' }}>
@@ -1840,7 +1890,7 @@ export function AdminDashboard() {
             {/* Disputes Oversight Table */}
             <div className="bridge-card" style={{ overflow: 'hidden' }}>
               <div className="table-responsive">
-                <table style={{ width: '100%', minWidth: '750px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '750px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)' }}>
                       <th style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-muted)' }}>Initiative</th>
@@ -1848,7 +1898,7 @@ export function AdminDashboard() {
                       <th style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-muted)' }}>Reports & Trigger</th>
                       <th style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-muted)' }}>Governance Status</th>
                       <th style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-muted)' }}>Beneficiary Evidence</th>
-                      <th style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-muted)' }}>Weighted Votes</th>
+                      <th style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-muted)' }}>Donor Votes</th>
                       <th style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'right' }}>Action</th>
                     </tr>
                   </thead>
@@ -1864,8 +1914,8 @@ export function AdminDashboard() {
                         const campaignId = typeof disp.campaignId === 'object'
                           ? disp.campaignId?._id || disp.campaignId?.id
                           : disp.campaignId;
-                        const totalWeight = (disp.approveWeight || 0) + (disp.rejectWeight || 0);
-                        const appPct = totalWeight > 0 ? Math.round(((disp.approveWeight || 0) / totalWeight) * 100) : 50;
+                        const totalWeight = (disp.voting?.approveWeight || 0) + (disp.voting?.rejectWeight || 0);
+                        const appPct = totalWeight > 0 ? Math.round(((disp.voting?.approveWeight || 0) / totalWeight) * 100) : 0;
                         const isExpanded = expandedDisputeId === campaignId;
 
                         return (
@@ -1924,10 +1974,10 @@ export function AdminDashboard() {
                               <td style={{ padding: '14px 16px', minWidth: '150px' }}>
                                 <div style={{ fontSize: '0.74rem', display: 'flex', justifyContent: 'space-between', marginBottom: '3px' }}>
                                   <span style={{ color: 'var(--primary-green)', fontWeight: 600 }}>
-                                    Approve: ₹{(disp.approveWeight || 0).toLocaleString('en-IN')}
+                                    Genuine: {(disp.voting?.approveWeight || 0).toLocaleString('en-IN')}
                                   </span>
                                   <span style={{ color: '#b91c1c', fontWeight: 600 }}>
-                                    Reject: ₹{(disp.rejectWeight || 0).toLocaleString('en-IN')}
+                                    Fraud: {(disp.voting?.rejectWeight || 0).toLocaleString('en-IN')}
                                   </span>
                                 </div>
                                 <div style={{ height: '6px', borderRadius: '3px', backgroundColor: '#fee2e2', overflow: 'hidden' }}>
@@ -1984,7 +2034,7 @@ export function AdminDashboard() {
                       })
                     )}
                   </tbody>
-                </table>
+                </PaginatedTable>
               </div>
             </div>
           </div>
@@ -2028,7 +2078,7 @@ export function AdminDashboard() {
 
           <div className="bridge-card" style={{ overflow: 'hidden' }}>
             <div className="table-responsive">
-              <table style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+              <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                     <th style={{ padding: '14px 16px', fontWeight: 600 }}>Date</th>
@@ -2117,7 +2167,7 @@ export function AdminDashboard() {
                     })
                   )}
                 </tbody>
-              </table>
+              </PaginatedTable>
             </div>
           </div>
         </div>
@@ -2232,7 +2282,7 @@ export function AdminDashboard() {
           {/* Users Table */}
           <div className="bridge-card" style={{ overflow: 'hidden' }}>
             <div className="table-responsive">
-              <table style={{ width: '100%', minWidth: '750px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+              <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '750px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                     <th style={{ padding: '14px 18px', fontWeight: 600 }}>User / Name</th>
@@ -2332,7 +2382,7 @@ export function AdminDashboard() {
                     ))
                   )}
                 </tbody>
-              </table>
+              </PaginatedTable>
             </div>
           </div>
         </div>
@@ -2400,7 +2450,7 @@ export function AdminDashboard() {
           {/* On-Chain Records Table */}
           <div className="bridge-card" style={{ overflow: 'hidden' }}>
             <div className="table-responsive">
-              <table style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+              <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                     <th style={{ padding: '14px 16px', fontWeight: 600 }}>Donation ID</th>
@@ -2455,7 +2505,7 @@ export function AdminDashboard() {
                     ))
                   )}
                 </tbody>
-              </table>
+              </PaginatedTable>
             </div>
           </div>
         </div>
@@ -2480,7 +2530,7 @@ export function AdminDashboard() {
 
           <div className="bridge-card" style={{ overflow: 'hidden' }}>
             <div className="table-responsive">
-              <table style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+              <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                     <th style={{ padding: '14px 16px', fontWeight: 600 }}>Timestamp</th>
@@ -2513,13 +2563,13 @@ export function AdminDashboard() {
                       <td style={{ padding: '14px 16px', color: 'var(--text-muted)' }}>
                         {log.actorRole || 'ADMIN'}
                       </td>
-                      <td style={{ padding: '14px 16px', fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        {typeof log.metadata === 'object' ? JSON.stringify(log.metadata) : log.metadata || '{}'}
+                      <td style={{ padding: '14px 16px', fontSize: '0.8rem', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
+                        <AuditMetadata metadata={log.metadata} />
                       </td>
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </PaginatedTable>
             </div>
           </div>
         </div>
@@ -2619,7 +2669,7 @@ export function AdminDashboard() {
             {/* Donation Report Table */}
             {reportType === 'donations' && (
               <div className="table-responsive">
-                <table style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                       <th style={{ padding: '10px 12px', fontWeight: 600 }}>Date</th>
@@ -2642,14 +2692,14 @@ export function AdminDashboard() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </PaginatedTable>
               </div>
             )}
 
             {/* Beneficiary Report Table */}
             {reportType === 'beneficiaries' && (
               <div className="table-responsive">
-                <table style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                       <th style={{ padding: '10px 12px', fontWeight: 600 }}>Organization Name</th>
@@ -2672,14 +2722,14 @@ export function AdminDashboard() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </PaginatedTable>
               </div>
             )}
 
             {/* Transaction Report Table */}
             {reportType === 'transactions' && (
               <div className="table-responsive">
-                <table style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                       <th style={{ padding: '10px 12px', fontWeight: 600 }}>Tx Hash / ID</th>
@@ -2702,14 +2752,14 @@ export function AdminDashboard() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </PaginatedTable>
               </div>
             )}
 
             {/* Audit Trail Report Table */}
             {reportType === 'audit' && (
               <div className="table-responsive">
-                <table style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                       <th style={{ padding: '10px 12px', fontWeight: 600 }}>Timestamp</th>
@@ -2728,7 +2778,7 @@ export function AdminDashboard() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </PaginatedTable>
               </div>
             )}
           </div>

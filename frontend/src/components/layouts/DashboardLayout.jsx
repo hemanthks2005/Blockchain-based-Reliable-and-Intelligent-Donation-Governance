@@ -4,7 +4,7 @@ import { useAuth, ROLES } from '../../context/AuthContext';
 import { BridgeLogo } from '../common/BridgeLogo';
 import { votingPath } from '../../routes/votingPaths';
 
-export function DashboardLayout({ children, activeTab: propActiveTab }) {
+export function DashboardLayout({ children, activeTab: propActiveTab, showWelcome = true }) {
   const { currentUser, role, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -20,7 +20,7 @@ export function DashboardLayout({ children, activeTab: propActiveTab }) {
 
   const donorNav = [
     { id: 'dashboard', label: 'Dashboard', icon: '📊', path: '/donor' },
-    { id: 'browse', label: 'Browse Campaigns', icon: '🔍', path: '/campaigns' },
+    { id: 'browse', label: 'Browse Campaigns', icon: '🔍', path: '/donor#browse' },
     { id: 'donations', label: 'My Donations', icon: '💖', path: '/donor#donations' },
     { id: 'transactions', label: 'Transaction History', icon: '🔄', path: '/donor#transactions' },
     { id: 'profile', label: 'Profile', icon: '👤', path: '/donor#profile' },
@@ -237,6 +237,7 @@ export function DashboardLayout({ children, activeTab: propActiveTab }) {
         <main className="dashboard-main" style={{ flex: 1, padding: 'clamp(16px, 3vw, 36px)', overflowY: 'auto' }}>
           
           {/* Top Welcome Card */}
+          {showWelcome && (
           <div
             className="bridge-card"
             data-dashboard-welcome="true"
@@ -283,6 +284,7 @@ export function DashboardLayout({ children, activeTab: propActiveTab }) {
             </div>
           </div>
 
+          )}
           {/* Children Dashboard Content */}
           {children}
 

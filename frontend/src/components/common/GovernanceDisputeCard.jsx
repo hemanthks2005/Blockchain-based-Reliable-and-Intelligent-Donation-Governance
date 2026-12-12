@@ -2,7 +2,10 @@ import React, { useState, useEffect } from 'react';
 import * as govService from '../../services/governance.service';
 import { useAuth, ROLES } from '../../context/AuthContext';
 
-export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
+export function GovernanceDisputeCard({ campaignId: campaignReference, onStatusChange, onVoteCast, onFinalized }) {
+  const campaignId = typeof campaignReference === 'object'
+    ? campaignReference?._id || campaignReference?.id
+    : campaignReference;
   const { role } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -10,14 +13,17 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
   const [finalizing, setFinalizing] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [feedbackType, setFeedbackType] = useState('success');
+  const [loadError, setLoadError] = useState('');
 
   const loadDispute = async () => {
-    if (!campaignId) return;
+    if (!campaignId) { setLoading(false); return; }
     try {
       setLoading(true);
+      setLoadError('');
       const res = await govService.fetchDisputeDetails(campaignId);
       setData(res);
     } catch (err) {
+      setLoadError('This campaign review could not be loaded. Please try again.');
       console.warn('Could not load dispute details:', err);
     } finally {
       setLoading(false);
@@ -28,8 +34,8 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
     loadDispute();
   }, [campaignId]);
 
-  if (loading) return <p role="status">Loading governance details…</p>;
-  if (!data || !data.dispute) return <p>Governance details are unavailable.</p>;
+  if (loading && !data) return <div className="donor-loading" role="status"><span className="donor-skeleton" /><span className="donor-skeleton" /><p>Loading campaign review…</p></div>;
+  if (!data || !data.dispute) return <div className="donor-error" role="alert"><span>{loadError || 'This campaign review is unavailable.'}</span><button type="button" className="btn-secondary" onClick={loadDispute}>Try again</button></div>;
 
   const { dispute, campaign, eligibility } = data;
 
@@ -47,6 +53,7 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
       setFeedback(res.message);
       await loadDispute();
       if (onStatusChange) onStatusChange(res.dispute);
+      if (onVoteCast) onVoteCast(res.dispute);
     } catch (err) {
       setFeedbackType('error');
       setFeedback(err.message || 'Failed to cast vote');
@@ -64,6 +71,7 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
       setFeedback(res.message);
       await loadDispute();
       if (onStatusChange) onStatusChange(res.dispute);
+      if (onFinalized) onFinalized(res.dispute);
     } catch (err) {
       setFeedbackType('error');
       setFeedback(err.message || 'Failed to finalize dispute');
@@ -86,6 +94,7 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
   return (
     <div
       className="bridge-card"
+      aria-busy={loading}
       style={{
         border: isFrozen ? '2px solid var(--danger-red)' : isResolved ? '2px solid var(--border-light)' : '1px solid var(--border-light)',
         borderRadius: 'var(--radius-lg)',
@@ -95,6 +104,7 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
         boxShadow: isFrozen ? '0 4px 20px rgba(239, 68, 68, 0.12)' : 'var(--shadow-md)',
       }}
     >
+      {loadError && <div className="donor-error" role="alert"><span>{loadError}</span><button type="button" className="btn-secondary" onClick={loadDispute}>Try again</button></div>}
       {/* Header Banner */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
         <div>
@@ -103,11 +113,11 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
               {dispute.status === 'RESOLVED_APPROVED' ? '✅' : dispute.status === 'RESOLVED_REJECTED' ? '❌' : '⚖️'}
             </span>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-dark)', margin: 0 }}>
-              Governance Dispute & Auditing Center
+              {campaign.title || dispute.campaignTitle || 'Campaign review'}
             </h3>
           </div>
           <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0 }}>
-            Decentralized community oversight and weighted democratic resolution protocol
+            Review the evidence. Eligible campaign donors can cast one final Genuine or Fraud vote.
           </p>
         </div>
 
@@ -119,7 +129,7 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
           )}
           {dispute.status === 'VOTING_OPEN' && (
             <span style={{ backgroundColor: 'rgba(59, 130, 246, 0.15)', color: 'var(--accent-blue)', padding: '6px 12px', borderRadius: 'var(--radius-full)', fontSize: '0.76rem', fontWeight: 700 }}>
-              🗳️ VOTING OPEN — Weighted Donor Stake
+              🗳️ VOTING OPEN — One Donor, One Vote
             </span>
           )}
           {dispute.status === 'RESOLVED_APPROVED' && (
@@ -307,21 +317,21 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
             <h4 style={{ fontSize: '0.98rem', fontWeight: 800, color: 'var(--text-dark)', margin: 0 }}>
-              🗳️ Weighted Community Voting
+              🗳️ Campaign Genuine / Fraud Voting
             </h4>
             <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              Total Stake Cast: <strong>{totalWeight.toLocaleString('en-IN')} Votes</strong> ({dispute.voting?.voteCount || 0} donors)
+              Total votes: <strong>{totalWeight.toLocaleString('en-IN')} Votes</strong> ({dispute.voting?.voteCount || 0} donors)
             </div>
           </div>
 
-          {/* Weighted Progress Bar */}
+          {/* Equal-vote results */}
           <div style={{ marginBottom: '16px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', fontWeight: 700, marginBottom: '6px' }}>
               <span style={{ color: 'var(--primary-green)' }}>
-                Approve (Resume): {approvePct}% ({approveWeight.toLocaleString('en-IN')} stake)
+                Genuine: {approvePct}% ({approveWeight.toLocaleString('en-IN')} votes)
               </span>
               <span style={{ color: 'var(--danger-red)' }}>
-                Reject (Refund): {rejectPct}% ({rejectWeight.toLocaleString('en-IN')} stake)
+                Fraud: {rejectPct}% ({rejectWeight.toLocaleString('en-IN')} votes)
               </span>
             </div>
             <div style={{ height: '12px', backgroundColor: 'rgba(239, 68, 68, 0.2)', borderRadius: 'var(--radius-full)', overflow: 'hidden', display: 'flex' }}>
@@ -354,12 +364,12 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
               <div>
                 <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-dark)' }}>
-                  Your Verified Voting Stake
+                  Your campaign voting eligibility
                 </div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                   {eligibility?.donationAmount > 0 ? (
                     <span>
-                      Confirmed donation: <strong>₹{Number(eligibility.donationAmount).toLocaleString('en-IN')}</strong> = <strong>{Number(eligibility.votingPower).toLocaleString('en-IN')} Weighted Votes</strong>
+                      Confirmed donation: <strong>₹{Number(eligibility.donationAmount).toLocaleString('en-IN')}</strong> — <strong>one final vote</strong>
                     </span>
                   ) : (
                     <span>
@@ -372,15 +382,15 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
               {eligibility?.hasVoted && (
                 <span
                   style={{
-                    backgroundColor: eligibility.userVote === 'APPROVE' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                    color: eligibility.userVote === 'APPROVE' ? 'var(--primary-green)' : 'var(--danger-red)',
+                    backgroundColor: ['GENUINE', 'APPROVE'].includes(eligibility.userVote) ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                    color: ['GENUINE', 'APPROVE'].includes(eligibility.userVote) ? 'var(--primary-green)' : 'var(--danger-red)',
                     padding: '4px 10px',
                     borderRadius: 'var(--radius-full)',
                     fontSize: '0.78rem',
                     fontWeight: 800,
                   }}
                 >
-                  ✓ You Voted: {eligibility.userVote}
+                  ✓ You Voted: {['GENUINE', 'APPROVE'].includes(eligibility.userVote) ? 'Genuine' : 'Fraud'}
                 </span>
               )}
             </div>
@@ -388,8 +398,8 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
             <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
               <button
                 type="button"
-                disabled={voting || !eligibility?.isEligible || !isVotingOpen}
-                onClick={() => handleVote('APPROVE')}
+                disabled={voting || role !== ROLES.DONOR || !eligibility?.isEligible || eligibility?.hasVoted || !isVotingOpen}
+                onClick={() => handleVote('GENUINE')}
                 style={{
                   flex: 1,
                   padding: '10px 16px',
@@ -404,13 +414,13 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
                   boxShadow: 'var(--shadow-sm)',
                 }}
               >
-                {voting ? 'Casting Vote...' : '✅ Approve Evidence (Resume Campaign)'}
+                {voting ? 'Casting Vote...' : '✅ Genuine'}
               </button>
 
               <button
                 type="button"
-                disabled={voting || !eligibility?.isEligible || !isVotingOpen}
-                onClick={() => handleVote('REJECT')}
+                disabled={voting || role !== ROLES.DONOR || !eligibility?.isEligible || eligibility?.hasVoted || !isVotingOpen}
+                onClick={() => handleVote('FRAUD')}
                 style={{
                   flex: 1,
                   padding: '10px 16px',
@@ -425,7 +435,7 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
                   boxShadow: 'var(--shadow-sm)',
                 }}
               >
-                {voting ? 'Casting Vote...' : '❌ Reject Evidence (Initiate Refund)'}
+                {voting ? 'Casting Vote...' : '❌ Fraud'}
               </button>
             </div>
           </div>
@@ -453,7 +463,7 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
           </div>
 
           <div style={{ fontSize: '0.82rem', color: 'var(--text-main)', marginBottom: '10px' }}>
-            Because the community rejected the beneficiary's evidence by weighted majority, further disbursements were terminated and refund requests are pending payment processing:
+            Because the community rejected the beneficiary's evidence by donor majority, further disbursements were terminated and refund requests are pending payment processing:
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -507,7 +517,7 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
               gap: '6px',
             }}
           >
-            {finalizing ? 'Finalizing Vote...' : '⚡ Finalize Voting & Enforce Weighted Outcome'}
+            {finalizing ? 'Finalizing Vote...' : '⚡ Finalize Voting & Enforce Outcome'}
           </button>
         </div>
       )}

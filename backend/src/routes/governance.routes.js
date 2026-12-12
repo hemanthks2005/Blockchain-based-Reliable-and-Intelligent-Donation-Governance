@@ -30,8 +30,8 @@ router.post('/report', authenticate, reportCampaign);
 // Beneficiary submits evidence (Beneficiary / Admin)
 router.post('/evidence/:campaignId', authenticate, requireRole('BENEFICIARY', 'ADMIN'), submitEvidence);
 
-// Eligible donor casts weighted vote (Approve / Reject)
-router.post('/vote/:campaignId', authenticate, castVote);
+// One final Genuine / Fraud vote from a donor to this campaign
+router.post('/vote/:campaignId', authenticate, requireRole('DONOR'), castVote);
 
 // Finalize dispute voting and resume or initiate refunds (Admin)
 router.post('/finalize/:campaignId', authenticate, requireRole('ADMIN'), finalizeDispute);

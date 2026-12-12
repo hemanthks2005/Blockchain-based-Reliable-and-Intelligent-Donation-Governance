@@ -16,7 +16,10 @@ export function LoginPage() {
   const [error, setError] = useState(location.state?.error || null);
   const [isNetworkError, setIsNetworkError] = useState(false);
 
-  const from = location.state?.from?.pathname;
+  const fromLocation = location.state?.from;
+  const from = fromLocation?.pathname
+    ? `${fromLocation.pathname}${fromLocation.search || ''}${fromLocation.hash || ''}`
+    : null;
 
   const navigateAfterLogin = (role) => {
     let targetPath = from;

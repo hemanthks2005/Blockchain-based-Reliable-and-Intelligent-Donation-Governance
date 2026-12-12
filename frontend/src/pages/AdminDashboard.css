@@ -1,0 +1,50 @@
+.admin-release-cards {
+  display: grid;
+  gap: 16px;
+}
+
+.admin-release-cards--grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.admin-release-cards--list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.admin-release-card {
+  min-width: 0;
+  padding: clamp(20px, 3vw, 28px);
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-release-card-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+  font-size: 0.9rem;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.admin-release-cards--list .admin-release-card-details {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 900px) {
+  .admin-release-cards--grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-release-cards--list .admin-release-card-details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .admin-release-card-details,
+  .admin-release-cards--list .admin-release-card-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

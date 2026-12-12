@@ -21,6 +21,14 @@ function VotingRedirect() {
   return <Navigate to={votingPath(role, id)} replace />;
 }
 
+function CampaignDetailsRoute() {
+  const { role } = useAuth();
+  const { id } = useParams();
+  return role === ROLES.DONOR
+    ? <Navigate to={`/donor/campaigns/${id}`} replace />
+    : <CampaignDetailsPage />;
+}
+
 export function AppRoutes() {
   return (
     <Routes>
@@ -32,7 +40,7 @@ export function AppRoutes() {
           path="/campaigns/:id"
           element={
             <ProtectedRoute>
-              <CampaignDetailsPage />
+              <CampaignDetailsRoute />
             </ProtectedRoute>
           }
         />
@@ -54,6 +62,11 @@ export function AppRoutes() {
       <Route path="/voting/:id?" element={<ProtectedRoute><VotingRedirect /></ProtectedRoute>} />
 
       {/* Dedicated Dashboard Routes (Screens 3, 4, 5) with custom sidebar layout */}
+      <Route path="/donor/campaigns/:id" element={
+        <ProtectedRoute allowedRoles={[ROLES.DONOR, ROLES.ADMIN]}>
+          <DashboardLayout activeTab="browse"><CampaignDetailsPage dashboard /></DashboardLayout>
+        </ProtectedRoute>
+      } />
       <Route
         path="/donor"
         element={

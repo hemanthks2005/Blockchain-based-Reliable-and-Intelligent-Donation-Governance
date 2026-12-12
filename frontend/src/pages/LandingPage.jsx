@@ -90,7 +90,17 @@ export function LandingPage() {
 
       <section className="landing-section landing-faq"><div className="container landing-faq-grid"><div><span className="landing-eyebrow">A little more clarity</span><h2>Good questions.<br />Clear answers.</h2><p>Start here before making your first contribution.</p><a href="#contact" className="landing-text-link">Find your next step ↓</a></div><div>{questions.map(([question, answer]) => <details key={question}><summary>{question}<span aria-hidden="true">+</span></summary><p>{answer}</p></details>)}</div></div></section>
 
-      <section id="contact" className="landing-section landing-join"><div className="container"><div className="landing-join-panel"><div><span className="landing-eyebrow">Your next step starts here</span><h2>Be someone’s reason<br />to believe in better.</h2><p>Find a cause to support, or register as a beneficiary to submit an initiative for review.</p></div><div className="landing-join-actions"><Link to="/campaigns" className="btn-primary">Find a campaign ↗</Link><Link to="/register" className="btn-secondary">Register your initiative</Link><span>Already part of BRIDGE? <Link to="/login">Sign in →</Link></span></div></div></div></section>
+      <section id="contact" className="landing-section landing-contact" aria-labelledby="contact-title">
+        <div className="container landing-contact-grid">
+          <div><span className="landing-eyebrow">We’re here to help</span><h2 id="contact-title">Let’s stay connected.</h2><p>Have a question about BRIDGE, a campaign, or getting started? Reach out by phone or email.</p></div>
+          <div className="landing-contact-links">
+            <a href="tel:+919964774094"><span>Call us</span><strong>+91 99647 74094</strong><span aria-hidden="true">↗</span></a>
+            <a href="mailto:hemanthknskns2005@gmail.com"><span>Email us</span><strong>hemanthknskns2005@gmail.com</strong><span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+      </section>
+      <section className="landing-section landing-join"><div className="container"><div className="landing-join-panel"><div><span className="landing-eyebrow">Your next step starts here</span><h2>Be someone’s reason<br />to believe in better.</h2><p>Find a cause to support, or register as a beneficiary to submit an initiative for review.</p></div><div className="landing-join-actions"><Link to="/campaigns" className="btn-primary">Find a campaign ↗</Link><Link to="/register" className="btn-secondary">Register your initiative</Link><span>Already part of BRIDGE? <Link to="/login">Sign in →</Link></span></div></div></div></section>
     </div>
   );
 }
+

@@ -80,16 +80,21 @@ export const donationService = {
    * 3. Get donor's donation history (GET /donations/me)
    */
   async getMyDonations(params = {}) {
-    const query = new URLSearchParams(params).toString();
-    const url = query ? `${DONATIONS_URL}/me?${query}` : `${DONATIONS_URL}/me`;
-    const res = await fetch(url, {
-      headers: {
-        ...getAuthHeader(),
-      },
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error?.message || 'Failed to fetch donor donations');
-    return data.data || [];
+    const explicitPage = params.page !== undefined || params.limit !== undefined;
+    const records = new Map();
+    let page = Number(params.page) || 1;
+    let pages = page;
+    do {
+      const query = new URLSearchParams({ ...params, page: String(page), limit: String(params.limit || 100) });
+      const res = await fetch(`${DONATIONS_URL}/me?${query}`, { headers: getAuthHeader() });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to fetch donor donations');
+      const items = Array.isArray(data.data) ? data.data : [];
+      items.forEach(item => records.set(item._id || item.donationId, item));
+      pages = Number(data.pagination?.pages) || page;
+      page++;
+    } while (!explicitPage && page <= pages);
+    return [...records.values()];
   },
 
   async getBeneficiaryDonations() {

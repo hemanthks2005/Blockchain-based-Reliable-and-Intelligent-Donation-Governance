@@ -425,11 +425,13 @@ export const donationService = {
    * 4. Get donor's donation history (GET /donations/me)
    */
   async getMyDonations(donorId, { page = 1, limit = 20, status = null } = {}) {
-    const pageNum = parseInt(page, 10) || 1;
-    const limitNum = parseInt(limit, 10) || 20;
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
 
     if (isDbConnected()) {
-      const filter = { donorId };
+      const donorIds = [String(donorId)];
+      if (mongoose.Types.ObjectId.isValid(donorId)) donorIds.push(new mongoose.Types.ObjectId(String(donorId)));
+      const filter = { donorId: { $in: donorIds } };
       if (status) filter.status = status;
 
       const total = await Donation.countDocuments(filter);

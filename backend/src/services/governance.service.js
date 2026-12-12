@@ -1,7 +1,10 @@
 import mongoose from 'mongoose';
-import { transaction, fail, objectId } from './voting.service.js';
+import { transaction, fail, objectId, ready } from './voting.service.js';
 import { getBeneficiaryById } from './beneficiary.service.js';
 import { GovernanceConfig } from '../models/GovernanceConfig.js';
+import { User } from '../models/User.js';
+import { VotingSession } from '../models/VotingSession.js';
+import { campaignDonationTotals, campaignBallots, recordCampaignBallot, isGenuine } from './campaign-ballot.service.js';
 import { GovernanceDispute } from '../models/GovernanceDispute.js';
 import { FundRequest } from '../models/FundRequest.js';
 import { AuditLog } from '../models/AuditLog.js';
@@ -379,6 +382,7 @@ async function submitEvidenceInternal(campaignId, {
  * 5. Get dispute details, evidence, and donor voting eligibility
  */
 export async function getDisputeDetails(campaignId, currentUserId, actorRole) {
+  await ready();
   objectId(campaignId);
   const campaign = await requestService.getRequestById(campaignId);
   if (!campaign) {
@@ -395,26 +399,19 @@ export async function getDisputeDetails(campaignId, currentUserId, actorRole) {
   let hasVoted = false;
   let userVote = null;
 
+  const ballots = await campaignBallots(campaignId);
+  dispute.voting.votes = ballots;
+  dispute.voting.approveWeight = ballots.filter(v => isGenuine(v.vote)).length;
+  dispute.voting.rejectWeight = ballots.length - dispute.voting.approveWeight;
+  dispute.voting.totalWeight = ballots.length;
   if (currentUserId) {
-    const campaignDonations = await donationService.getDonationsForCampaign(campaignId);
-    const donorDonations = campaignDonations.filter(
-      (d) => (d.donorId?._id || d.donorId)?.toString() === currentUserId.toString() &&
-             (d.status === 'CONFIRMED' || d.status === 'ALLOCATED' || d.status === 'COMPLETED')
-    );
-
-    if (donorDonations.length > 0) {
-      isEligible = true;
-      donationAmount = donorDonations.reduce((sum, d) => sum + Number(d.amount || 0), 0);
-    }
-
-    const existingVote = dispute.voting?.votes?.find(
-      (v) => (v.donorId?._id || v.donorId)?.toString() === currentUserId.toString()
-    );
-
-    if (existingVote) {
-      hasVoted = true;
-      userVote = existingVote.vote;
-    }
+    const user = await User.findById(currentUserId).select('role status');
+    const totals = await campaignDonationTotals(currentUserId, [campaignId]);
+    donationAmount = totals.get(String(campaignId)) || 0;
+    isEligible = user?.role === 'DONOR' && user.status === 'ACTIVE' && donationAmount > 0;
+    const previous = ballots.find(v => String(v.donorId) === String(currentUserId));
+    hasVoted = !!previous;
+    userVote = previous?.vote || null;
   }
 
   return {
@@ -423,7 +420,7 @@ export async function getDisputeDetails(campaignId, currentUserId, actorRole) {
     eligibility: {
       isEligible,
       donationAmount,
-      votingPower: donationAmount,
+      votingPower: isEligible ? 1 : 0,
       hasVoted,
       userVote,
     },
@@ -431,16 +428,16 @@ export async function getDisputeDetails(campaignId, currentUserId, actorRole) {
 }
 
 /**
- * 6. Cast weighted vote (Approve / Reject)
+ * 6. Cast one final campaign vote (Genuine / Fraud)
  */
 async function castVoteInternal(campaignId, {
   donorId,
   donorName = 'Community Donor',
   donorWallet = '',
-  vote, // 'APPROVE' | 'REJECT'
+  vote, // 'GENUINE' | 'FRAUD'
 }, tx) {
-  if (!['APPROVE', 'REJECT'].includes(vote)) {
-    const err = new Error('Vote must be either "APPROVE" or "REJECT"');
+  if (!['GENUINE', 'FRAUD'].includes(vote)) {
+    const err = new Error('Vote must be either "GENUINE" or "FRAUD"');
     err.statusCode = 400;
     throw err;
   }
@@ -461,53 +458,18 @@ async function castVoteInternal(campaignId, {
     throw err;
   }
 
-  // Calculate donor weight based on eligible donation amount
-  const campaignDonations = await donationService.getDonationsForCampaign(campaignId);
-  const donorDonations = campaignDonations.filter(
-    (d) => (d.donorId?._id || d.donorId)?.toString() === donorId.toString() &&
-           (d.status === 'CONFIRMED' || d.status === 'ALLOCATED' || d.status === 'COMPLETED')
-  );
-
-  let weight = donorDonations.reduce((sum, d) => sum + Number(d.amount || 0), 0);
-
-  if (!Number.isFinite(weight) || weight <= 0) fail(403, 'Only confirmed campaign donors can vote');
   if (!dispute.voting?.startDate || new Date(dispute.voting.startDate) > new Date() || !dispute.voting?.endDate || new Date(dispute.voting.endDate) <= new Date()) fail(409, 'The voting period is not active');
+  await recordCampaignBallot(campaignId, donorId, vote, tx);
+  const weight = 1;
+  dispute.voting.votes = await campaignBallots(campaignId, tx);
 
-  dispute.voting = dispute.voting || {};
-  dispute.voting.votes = dispute.voting.votes || [];
-
-  // Normalize any legacy duplicate ballots before applying the current choice.
-  dispute.voting.votes = [...new Map([...dispute.voting.votes]
-    .sort((a, b) => new Date(a.votedAt) - new Date(b.votedAt))
-    .map(v => [String(v.donorId?._id || v.donorId), v])).values()];
-  // Existing voters can change their choice only during the voting window.
-  const existingIndex = dispute.voting.votes.findIndex(
-    (v) => (v.donorId?._id || v.donorId)?.toString() === donorId.toString()
-  );
-
-  const voteItem = {
-    _id: new mongoose.Types.ObjectId().toString(),
-    donorId,
-    donorName,
-    donorWallet,
-    vote,
-    weight,
-    votedAt: new Date(),
-  };
-
-  if (existingIndex >= 0) {
-    dispute.voting.votes[existingIndex] = voteItem;
-  } else {
-    dispute.voting.votes.push(voteItem);
-  }
-
-  // Tally weighted votes
+  // Count one vote per donor
   let approveWeight = 0;
   let rejectWeight = 0;
 
   for (const v of dispute.voting.votes) {
-    if (v.vote === 'APPROVE') approveWeight += Number(v.weight || 0);
-    else if (v.vote === 'REJECT') rejectWeight += Number(v.weight || 0);
+    if (isGenuine(v.vote)) approveWeight++;
+    else rejectWeight++;
   }
 
   dispute.voting.approveWeight = approveWeight;
@@ -539,14 +501,14 @@ async function castVoteInternal(campaignId, {
 
   return {
     success: true,
-    message: `Your ${vote} vote with weighted power of ${weight.toLocaleString('en-IN')} has been recorded successfully.`,
+    message: `Your ${vote === 'GENUINE' ? 'Genuine' : 'Fraud'} vote has been recorded. Each donor has one final vote per campaign.`,
     voting: safeDispute(dispute).voting,
     dispute: safeDispute(dispute),
   };
 }
 
 /**
- * 7. Finalize Governance Voting (Calculate weighted result & Resume or Refund)
+ * 7. Finalize Governance Voting (Calculate donor result & Resume or Refund)
  */
 async function finalizeDisputeInternal(campaignId, adminUserId, tx) {
   objectId(campaignId);
@@ -560,13 +522,10 @@ async function finalizeDisputeInternal(campaignId, adminUserId, tx) {
   const dispute = await findOrCreateDispute(campaignId, campaign, tx);
 
   if (!['VOTING_OPEN', 'EVIDENCE_SUBMITTED'].includes(dispute.status)) fail(409, 'Only open voting disputes can be finalized');
-  if (!(dispute.voting?.votes?.length > 0)) fail(409, 'Cannot resolve a dispute without any votes');
-
-  const ballots = [...new Map([...dispute.voting.votes]
-    .sort((a, b) => new Date(a.votedAt) - new Date(b.votedAt))
-    .map(v => [String(v.donorId?._id || v.donorId), v])).values()];
-  const approveWeight = ballots.filter(v => v.vote === 'APPROVE').reduce((sum, v) => sum + Number(v.weight), 0);
-  const rejectWeight = ballots.filter(v => v.vote === 'REJECT').reduce((sum, v) => sum + Number(v.weight), 0);
+  const ballots = await campaignBallots(campaignId, tx);
+  if (!ballots.length) fail(409, 'Cannot resolve a dispute without any votes');
+  const approveWeight = ballots.filter(v => isGenuine(v.vote)).length;
+  const rejectWeight = ballots.length - approveWeight;
   dispute.voting.votes = ballots;
   dispute.voting.approveWeight = approveWeight;
   dispute.voting.rejectWeight = rejectWeight;
@@ -578,6 +537,8 @@ async function finalizeDisputeInternal(campaignId, adminUserId, tx) {
   dispute.voting = dispute.voting || {};
   dispute.voting.resolvedAt = new Date();
   dispute.voting.resolutionResult = isApproved ? 'APPROVED' : 'REJECTED';
+  await VotingSession.updateMany({ campaignId, status: { $ne: 'DRAFT' } },
+    { $set: { status: 'CLOSED', closedAt: dispute.voting.resolvedAt }, $inc: { revision: 1 } }, { session: tx });
 
   let refundSummary = null;
 
@@ -674,8 +635,8 @@ async function finalizeDisputeInternal(campaignId, adminUserId, tx) {
     result: dispute.voting.resolutionResult,
     isApproved,
     message: isApproved
-      ? `Governance dispute resolved as APPROVED (${approveWeight} vs ${rejectWeight} weight). Campaign is unfrozen and disbursements have resumed.`
-      : `Governance dispute resolved as REJECTED (${rejectWeight} vs ${approveWeight} weight). Fund release permanently halted. Refund review queued for ${dispute.refunds.refundRecords.length} donors.`,
+      ? `Governance dispute resolved as APPROVED (${approveWeight} vs ${rejectWeight} votes). Campaign is unfrozen and disbursements have resumed.`
+      : `Governance dispute resolved as REJECTED (${rejectWeight} vs ${approveWeight} votes). Fund release permanently halted. Refund review queued for ${dispute.refunds.refundRecords.length} donors.`,
     dispute: safeDispute(dispute),
     campaign,
     refundSummary,
@@ -692,7 +653,14 @@ export async function getAllDisputes({ status, actorRole } = {}) {
       .populate('campaignId', 'title description requestedAmount approvedAmount collectedAmount status isFrozen')
       .populate('beneficiaryId', 'name')
       .sort({ updatedAt: -1 });
-    return docs.map(doc => safeDispute(doc, actorRole === 'ADMIN'));
+    return Promise.all(docs.map(async doc => {
+      const ballots = await campaignBallots(doc.campaignId?._id || doc.campaignId);
+      doc.voting.votes = ballots;
+      doc.voting.approveWeight = ballots.filter(v => isGenuine(v.vote)).length;
+      doc.voting.rejectWeight = ballots.length - doc.voting.approveWeight;
+      doc.voting.totalWeight = ballots.length;
+      return safeDispute(doc, actorRole === 'ADMIN');
+    }));
   } else {
     let list = Array.from(inMemoryDisputes.values());
     if (status) {

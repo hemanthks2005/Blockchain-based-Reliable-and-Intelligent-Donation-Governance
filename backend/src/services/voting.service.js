@@ -2,6 +2,9 @@ import mongoose from 'mongoose';
 import { VotingSession, Vote } from '../models/VotingSession.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { User } from '../models/User.js';
+import { FundRequest } from '../models/FundRequest.js';
+import { CampaignBallot } from '../models/CampaignBallot.js';
+import { campaignDonationTotals, campaignBallots, recordCampaignBallot, campaignEligibleDonorCount } from './campaign-ballot.service.js';
 
 export function fail(statusCode, message) { throw Object.assign(new Error(message), { statusCode }); }
 export function objectId(value) {
@@ -14,11 +17,8 @@ export function sessionStatus(session, now = new Date()) {
   if (session.status === 'PAUSED') return session.status;
   return new Date(session.startDate) > now ? 'UPCOMING' : 'ACTIVE';
 }
-export function eligible(session, user) {
-  if (!user || user.status !== 'ACTIVE') return false;
-  if (session.eligibility === 'ALL') return true;
-  if (session.eligibility === 'ALLOWLIST') return session.eligibleUserIds.some(id => String(id) === String(user.id || user._id));
-  return session.eligibility === user.role;
+export function eligible(session, user, donationAmount = 0) {
+  return !!session.campaignId && user?.role === 'DONOR' && user.status === 'ACTIVE' && Number.isFinite(donationAmount) && donationAmount > 0;
 }
 export function validateSession(body) {
   if (!body || typeof body !== 'object') fail(400, 'Session details are required');
@@ -28,27 +28,23 @@ export function validateSession(body) {
   };
   const title = text(body.title, 160, 'Title');
   const description = text(body.description, 5000, 'Description');
-  if (!Array.isArray(body.options) || body.options.length < 2 || body.options.length > 20) fail(400, 'Provide between 2 and 20 options');
-  const labels = body.options.map(o => text(o, 200, 'Option'));
-  if (new Set(labels.map(o => o.toLowerCase())).size !== labels.length) fail(400, 'Options must be distinct');
+  const campaignId = objectId(body.campaignId);
+  const labels = ['Genuine', 'Fraud'];
+  if (body.options && (!Array.isArray(body.options) || body.options.length !== 2 || body.options.some((label, i) => label !== labels[i]))) fail(400, 'Campaign voting options must be Genuine and Fraud');
   const startDate = new Date(body.startDate), endDate = new Date(body.endDate);
   if (!body.startDate || !body.endDate || !Number.isFinite(+startDate) || !Number.isFinite(+endDate) || endDate <= startDate || endDate <= new Date()) fail(400, 'End date must be in the future and after the start date');
-  const eligibility = body.eligibility || 'ALL';
-  if (!['ALL', 'DONOR', 'BENEFICIARY', 'ALLOWLIST'].includes(eligibility)) fail(400, 'Invalid eligibility rule');
-  const eligibleUserIds = body.eligibleUserIds || [];
-  if (!Array.isArray(eligibleUserIds) || eligibleUserIds.length > 1000) fail(400, 'Invalid voter allowlist');
-  eligibleUserIds.forEach(objectId);
-  if (eligibility === 'ALLOWLIST' && !eligibleUserIds.length) fail(400, 'Allowlist must contain at least one user ID');
+  if (body.eligibility && body.eligibility !== 'DONOR') fail(400, 'Only campaign donors may be eligible');
+  if (body.allowVoteChange !== undefined && body.allowVoteChange !== false) fail(400, 'Campaign votes are final and cannot be changed');
+  if (body.eligibleUserIds && (!Array.isArray(body.eligibleUserIds) || body.eligibleUserIds.length)) fail(400, 'Campaign eligibility is determined by confirmed donations');
   const resultsVisibility = body.resultsVisibility || 'AFTER_CLOSE';
   if (!['LIVE', 'AFTER_CLOSE', 'ADMIN_ONLY'].includes(resultsVisibility)) fail(400, 'Invalid results visibility');
-  if (body.allowVoteChange !== undefined && typeof body.allowVoteChange !== 'boolean') fail(400, 'Vote change setting must be a boolean');
-  return { title, description, options: labels.map(label => ({ label, count: 0 })), startDate, endDate, eligibility,
-    eligibleUserIds: [...new Set(eligibleUserIds)], resultsVisibility, allowVoteChange: body.allowVoteChange || false };
+  return { title, description, campaignId, options: labels.map(label => ({ label, count: 0 })), startDate, endDate,
+    eligibility: 'DONOR', eligibleUserIds: [], resultsVisibility, allowVoteChange: false };
 }
 let initialized;
 export async function ready() {
   if (mongoose.connection.readyState !== 1) fail(503, 'Voting requires a connected MongoDB database. No temporary ballots are accepted.');
-  if (!initialized) initialized = Promise.all([VotingSession.init(), Vote.init(), AuditLog.init()]).catch(err => { initialized = null; throw err; });
+  if (!initialized) initialized = Promise.all([VotingSession.init(), Vote.init(), AuditLog.init(), CampaignBallot.init()]).catch(err => { initialized = null; throw err; });
   await initialized;
 }
 export async function transaction(work) {
@@ -70,37 +66,62 @@ async function find(id, dbSession) {
   if (!doc) fail(404, 'Voting session not found');
   return doc;
 }
-export function publicSession(doc, user, vote) {
+export function publicSession(doc, user, vote, donationAmount = 0) {
   const status = sessionStatus(doc);
   const isAdmin = user?.role === 'ADMIN';
   const resultsVisible = isAdmin || doc.resultsVisibility === 'LIVE' || (doc.resultsVisibility === 'AFTER_CLOSE' && status === 'CLOSED');
   return {
     id: String(doc._id), title: doc.title, description: doc.description, status, startDate: doc.startDate, endDate: doc.endDate,
-    eligibility: doc.eligibility, allowVoteChange: doc.allowVoteChange, resultsVisibility: doc.resultsVisibility,
+    campaignId: doc.campaignId ? String(doc.campaignId) : null, campaignTitle: doc.campaignTitle || '',
+    eligibility: 'DONOR', allowVoteChange: false, resultsVisibility: doc.resultsVisibility,
     revision: doc.revision, resultsVisible, totalVotes: resultsVisible ? doc.totalVotes : null,
     options: doc.options.map(o => ({ id: String(o._id), label: o.label, ...(resultsVisible ? { count: o.count, percentage: doc.totalVotes ? Math.round(o.count / doc.totalVotes * 10000) / 100 : 0 } : {}) })),
-    isEligible: eligible(doc, user), hasVoted: !!vote, userOptionId: vote ? String(vote.optionId) : null,
+    isEligible: eligible(doc, user, donationAmount), hasVoted: !!vote, userOptionId: vote ? String(vote.optionId) : null,
     ...(isAdmin ? { eligibleUserIds: doc.eligibleUserIds.map(String) } : {}),
   };
 }
 export async function listSessions(user, filter) {
   await ready();
   if (filter && !['DRAFT', 'UPCOMING', 'ACTIVE', 'PAUSED', 'CLOSED'].includes(filter)) fail(400, 'Invalid status filter');
-  const docs = await VotingSession.find(user?.role === 'ADMIN' ? {} : { status: { $ne: 'DRAFT' } }).select('+eligibleUserIds').sort({ createdAt: -1 }).limit(200);
+  const docs = await VotingSession.find(user?.role === 'ADMIN' ? {} : { status: { $ne: 'DRAFT' }, campaignId: { $exists: true } }).select('+eligibleUserIds').sort({ createdAt: -1 }).limit(200);
   const votes = user ? await Vote.find({ voterId: user.id || user._id, sessionId: { $in: docs.map(d => d._id) } }) : [];
-  return docs.map(d => publicSession(d, user, votes.find(v => String(v.sessionId) === String(d._id)))).filter(d => !filter || d.status === filter);
+  const totals = user?.role === 'DONOR' ? await campaignDonationTotals(user.id || user._id, docs.filter(d => d.campaignId).map(d => d.campaignId)) : new Map();
+  const ballotCache = new Map();
+  const result = await Promise.all(docs.map(async doc => {
+    const key = String(doc.campaignId);
+    if (doc.campaignId && !ballotCache.has(key)) ballotCache.set(key, campaignBallots(doc.campaignId));
+    const ballot = doc.campaignId ? await applyCampaignResults(doc, user, await ballotCache.get(key)) : null;
+    return publicSession(doc, user, ballot || votes.find(v => String(v.sessionId) === String(doc._id)), totals.get(String(doc.campaignId)) || 0);
+  }));
+  return result.filter(d => !filter || d.status === filter);
 }
 export async function getSession(id, user) {
   await ready();
   const doc = await find(id);
   if (doc.status === 'DRAFT' && user?.role !== 'ADMIN') fail(404, 'Voting session not found');
   const vote = user ? await Vote.findOne({ sessionId: id, voterId: user.id || user._id }) : null;
-  return publicSession(doc, user, vote);
+  const ballot = doc.campaignId ? await applyCampaignResults(doc, user) : null;
+  const totals = user?.role === 'DONOR' && doc.campaignId ? await campaignDonationTotals(user.id || user._id, [doc.campaignId]) : new Map();
+  return publicSession(doc, user, ballot || vote, totals.get(String(doc.campaignId)) || 0);
+}
+async function applyCampaignResults(doc, user, suppliedBallots) {
+  const ballots = suppliedBallots || await campaignBallots(doc.campaignId);
+  doc.totalVotes = ballots.length;
+  for (const option of doc.options) option.count = ballots.filter(v => v.vote === option.label.toUpperCase()).length;
+  const mine = ballots.find(v => String(v.donorId) === String(user?.id || user?._id));
+  const option = mine && doc.options.find(o => o.label.toUpperCase() === mine.vote);
+  return option ? { optionId: option._id } : null;
+}
+async function checkedCampaign(fields, tx) {
+  const campaign = await FundRequest.findById(fields.campaignId).select('title').session(tx);
+  if (!campaign) fail(404, 'Campaign not found');
+  return campaign.title;
 }
 export async function createSession(body, user) {
   const fields = validateSession(body);
   return transaction(async tx => {
-    const [doc] = await VotingSession.create([{ ...fields, creatorId: user.id || user._id }], { session: tx });
+    const campaignTitle = await checkedCampaign(fields, tx);
+    const [doc] = await VotingSession.create([{ ...fields, campaignTitle, creatorId: user.id || user._id }], { session: tx });
     await audit(user, 'VOTING_CREATED', doc._id, { title: doc.title }, tx);
     return publicSession(doc, user);
   });
@@ -111,7 +132,8 @@ export async function updateSession(id, body, user) {
     const doc = await find(id, tx);
     if (doc.status !== 'DRAFT') fail(409, 'Only unpublished drafts can be edited');
     if (body.revision !== doc.revision) fail(409, 'Session changed. Reload before editing.');
-    Object.assign(doc, fields); doc.revision++;
+    const campaignTitle = await checkedCampaign(fields, tx);
+    Object.assign(doc, fields, { campaignTitle }); doc.revision++;
     await doc.save({ session: tx });
     await audit(user, 'VOTING_UPDATED', doc._id, {}, tx);
     return publicSession(doc, user);
@@ -123,6 +145,8 @@ export async function transitionSession(id, action, user) {
     const doc = await find(id, tx);
     const status = sessionStatus(doc);
     if (action === 'publish') {
+      if (!doc.campaignId || doc.options.length !== 2 || doc.options[0].label !== 'Genuine' || doc.options[1].label !== 'Fraud') fail(409, 'Edit this draft to select a campaign with Genuine / Fraud options before publishing');
+      await checkedCampaign(doc, tx);
       if (doc.status !== 'DRAFT' || doc.endDate <= new Date()) fail(409, 'Only a draft with a future end date can be published');
       if (doc.eligibility === 'ALLOWLIST') {
         const count = await User.countDocuments({ _id: { $in: doc.eligibleUserIds } }).session(tx);
@@ -153,32 +177,23 @@ export async function submitVote(id, optionId, user) {
   return transaction(async tx => {
     const doc = await find(id, tx);
     if (sessionStatus(doc) !== 'ACTIVE') fail(409, 'Voting is not active or the deadline has passed');
-    if (!eligible(doc, user)) fail(403, 'You are not eligible to vote in this session');
+    if (!doc.campaignId || doc.options.length !== 2 || doc.options[0].label !== 'Genuine' || doc.options[1].label !== 'Fraud') fail(409, 'This older session is not configured for campaign voting');
     const option = doc.options.id(optionId);
     if (!option) fail(400, 'Option does not belong to this voting session');
-    let vote = await Vote.findOne({ sessionId: id, voterId: user.id || user._id }).session(tx);
-    if (vote && String(vote.optionId) === optionId) return { session: publicSession(doc, user, vote), message: 'Your vote is already recorded.' };
-    if (vote && !doc.allowVoteChange) fail(409, 'You have already voted. Vote changes are disabled.');
-    if (vote) {
-      const previous = doc.options.id(vote.optionId);
-      if (!previous || previous.count < 1) fail(409, 'Vote counts require administrative review');
-      previous.count--; vote.optionId = optionId;
-      await vote.save({ session: tx });
-    } else {
-      [vote] = await Vote.create([{ sessionId: id, voterId: user.id || user._id, optionId }], { session: tx });
-      doc.totalVotes++;
-    }
+    await recordCampaignBallot(doc.campaignId, user.id || user._id, option.label.toUpperCase(), tx);
+    const [vote] = await Vote.create([{ sessionId: id, voterId: user.id || user._id, optionId }], { session: tx });
+    doc.totalVotes++;
     option.count++; doc.revision++;
     // Writing the session serializes ballots against administrative state changes.
     await doc.save({ session: tx });
     await audit(user, 'VOTING_BALLOT_RECORDED', doc._id, {}, tx);
-    return { session: publicSession(doc, user, vote), message: 'Your vote has been recorded successfully.' };
+    return { session: publicSession(doc, user, vote, 1), message: 'Your final vote has been recorded successfully.' };
   });
 }
 export async function statistics(id) {
   await ready(); const doc = await find(id);
-  const criteria = { status: 'ACTIVE', ...(doc.eligibility === 'ALLOWLIST' ? { _id: { $in: doc.eligibleUserIds } } : doc.eligibility === 'ALL' ? {} : { role: doc.eligibility }) };
-  const eligibleUsers = await User.countDocuments(criteria);
+  const eligibleUsers = await campaignEligibleDonorCount(doc.campaignId);
+  if (doc.campaignId) await applyCampaignResults(doc);
   const auditLogs = await AuditLog.find({ entityType: 'VOTING_SESSION', entityId: id }).sort({ timestamp: -1 }).limit(100).select('action actorRole timestamp metadata');
   return { totalVotes: doc.totalVotes, eligibleUsers, participationPercentage: eligibleUsers ? Math.round(doc.totalVotes / eligibleUsers * 10000) / 100 : 0, auditLogs };
 }

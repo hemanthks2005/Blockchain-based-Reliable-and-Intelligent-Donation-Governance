@@ -1,15 +1,22 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, ROLES } from '../../context/AuthContext';
 import { BridgeLogo } from '../common/BridgeLogo';
 
 export function Navbar() {
-  const { currentUser, role, isAuthenticated, logout, switchRole } = useAuth();
+  const { currentUser, role, isAuthenticated, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const isActive = (path) => location.pathname === path;
+  const isActive = (path) => path === '/' ? location.pathname === '/' && !location.hash : location.pathname.startsWith(path);
+  useEffect(() => { setMobileMenuOpen(false); }, [location.pathname, location.hash]);
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = event => { if (event.key === 'Escape') { setMobileMenuOpen(false); document.querySelector('[aria-controls=mobile-navigation]')?.focus(); } };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [mobileMenuOpen]);
 
   const handleLogout = async () => {
     await logout();
@@ -42,12 +49,12 @@ export function Navbar() {
         }}
       >
         {/* Logo */}
-        <BridgeLogo size="md" to="/" />
+        <BridgeLogo size="md" to="/" aria-current={isActive('/') ? 'page' : undefined} />
 
         {/* Desktop Center Navigation Links */}
         <nav className="desktop-only" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <Link
-            to="/"
+            to="/" aria-current={isActive('/') ? 'page' : undefined}
             style={{
               fontSize: '0.92rem',
               fontWeight: isActive('/') ? 600 : 500,
@@ -61,7 +68,7 @@ export function Navbar() {
             Home
           </Link>
           <Link
-            to="/campaigns"
+            to="/campaigns" aria-current={isActive('/campaigns') ? 'page' : undefined}
             style={{
               fontSize: '0.92rem',
               fontWeight: isActive('/campaigns') ? 600 : 500,
@@ -122,27 +129,6 @@ export function Navbar() {
                 <span className="badge-approved" style={{ fontSize: '0.7rem' }}>
                   {role}
                 </span>
-              </div>
-
-              {/* Dev Quick Role Switcher */}
-              <div style={{ display: 'flex', gap: '4px', background: 'var(--bg-subtle)', padding: '2px 4px', borderRadius: '6px' }}>
-                {[ROLES.DONOR, ROLES.BENEFICIARY, ROLES.ADMIN].map((r) => (
-                  <button
-                    key={r}
-                    onClick={() => switchRole(r)}
-                    title={`Switch role to ${r}`}
-                    style={{
-                      padding: '2px 6px',
-                      fontSize: '0.7rem',
-                      fontWeight: 700,
-                      borderRadius: '4px',
-                      background: role === r ? 'var(--primary-green)' : 'transparent',
-                      color: role === r ? '#fff' : 'var(--text-muted)',
-                    }}
-                  >
-                    {r[0]}
-                  </button>
-                ))}
               </div>
 
               <button
@@ -216,7 +202,7 @@ export function Navbar() {
           }}
         >
           <Link
-            to="/"
+            to="/" aria-current={isActive('/') ? 'page' : undefined}
             onClick={closeMenu}
             style={{
               fontSize: '1rem',
@@ -228,7 +214,7 @@ export function Navbar() {
             Home
           </Link>
           <Link
-            to="/campaigns"
+            to="/campaigns" aria-current={isActive('/campaigns') ? 'page' : undefined}
             onClick={closeMenu}
             style={{
               fontSize: '1rem',

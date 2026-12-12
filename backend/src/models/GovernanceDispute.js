@@ -61,7 +61,7 @@ const voteSchema = new mongoose.Schema(
     vote: {
       type: String,
       required: true,
-      enum: ['APPROVE', 'REJECT'],
+      enum: ['APPROVE', 'REJECT', 'GENUINE', 'FRAUD'],
     },
     weight: {
       type: Number,

@@ -16,7 +16,7 @@ import { Donation } from '../src/models/Donation.js';
 import * as governance from '../src/services/governance.service.js';
 import { seedVotingData } from '../src/services/voting-seed.service.js';
 
-let replica, server, base, admin, donor, other;
+let replica, server, base, admin, donor, secondDonor, other, fixtureCampaign, fixtureBeneficiary;
 before(async () => {
   // The temporary replica set has its own database; no application data is touched.
   const { MongoMemoryReplSet } = await import('mongodb-memory-server');
@@ -24,14 +24,34 @@ before(async () => {
   await mongoose.connect(replica.getUri(), { dbName: 'bridge_voting_test' });
   await Promise.all([VotingSession.init(), Vote.init(), User.init(), AuditLog.init(), GovernanceDispute.init(), GovernanceConfig.init(), Beneficiary.init(), FundRequest.init(), Donation.init()]);
   const makeUser = async role => { const u = await User.create({ name: role, email: `${role}-${Date.now()}-${Math.random()}@example.org`, passwordHash: 'unused-test-hash', role, status: 'ACTIVE' }); return { id: String(u._id), role, status: 'ACTIVE' }; };
-  admin = await makeUser('ADMIN'); donor = await makeUser('DONOR'); other = await makeUser('BENEFICIARY');
+  admin = await makeUser('ADMIN'); donor = await makeUser('DONOR'); other = await makeUser('BENEFICIARY'); secondDonor = await makeUser('DONOR');
+  fixtureBeneficiary = await Beneficiary.create({ userId: other.id, name: 'Campaign owner', contactEmail: 'owner@example.test' });
+  fixtureCampaign = await FundRequest.create({ beneficiaryId: fixtureBeneficiary._id, title: 'Fixture campaign', description: 'Fixture', purpose: 'Water', requestedAmount: 1000 });
   server = app.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
   base = `http://127.0.0.1:${server.address().port}/api/v1/voting`;
 });
 after(async () => { if (server) await new Promise(resolve => server.close(resolve)); await mongoose.disconnect(); if (replica) await replica.stop(); });
-const payload = extra => ({ title: 'Community priorities', description: 'Choose the next focus area', options: ['Water', 'Health', 'Education'], startDate: new Date(Date.now() - 60000), endDate: new Date(Date.now() + 3600000), ...extra });
-const active = async extra => { const doc = await createSession(payload(extra), admin); return transitionSession(doc.id, 'publish', admin); };
+const payload = extra => ({ title: 'Community priorities', description: 'Choose the next focus area', campaignId: String(fixtureCampaign._id), options: ['Genuine', 'Fraud'], startDate: new Date(Date.now() - 60000), endDate: new Date(Date.now() + 3600000), ...extra });
+const active = async extra => {
+  const campaign = await FundRequest.create({ beneficiaryId: fixtureBeneficiary._id, title: 'Campaign review', description: 'Fixture', purpose: 'Water', requestedAmount: 1000 });
+  for (const [user, amount] of [[donor, 100], [secondDonor, 10000]]) await Donation.create({ donorId: user.id, requestId: campaign._id, beneficiaryId: fixtureBeneficiary._id, amount, amountEth: .001, status: 'CONFIRMED' });
+  const doc = await createSession(payload({ ...extra, campaignId: String(campaign._id) }), admin);
+  return transitionSession(doc.id, 'publish', admin);
+};
 const request = (path, user, method = 'GET', body) => fetch(`${base}${path}`, { method, headers: { ...(user ? { Authorization: `Bearer ${generateToken({ id: user.id })}` } : {}), 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+
+test('donor history includes text and ObjectId records, paginates and ignores another donor query', async () => {
+  const owner = await User.create({ name: 'History donor', email: 'history-donor@example.test', role: 'DONOR', status: 'ACTIVE', passwordHash: 'unused-test-hash' });
+  for (const donorId of [owner._id, String(owner._id), secondDonor.id]) await Donation.create({ donorId, requestId: fixtureCampaign._id, beneficiaryId: fixtureBeneficiary._id, amount: 250, amountEth: .001, status: 'CONFIRMED' });
+  const url = base.replace('/voting', '/donations/me');
+  const headers = { Authorization: `Bearer ${generateToken({ id: String(owner._id) })}` };
+  const first = await (await fetch(`${url}?page=1&limit=1&donorId=${secondDonor.id}`, { headers })).json();
+  assert.equal(first.pagination.total, 2); assert.equal(first.data.length, 1);
+  assert.equal(String(first.data[0].donorId), String(owner._id));
+  const second = await (await fetch(`${url}?page=2&limit=1`, { headers })).json();
+  assert.equal(second.data.length, 1); assert.notEqual(first.data[0]._id, second.data[0]._id);
+  assert.equal((await fetch(url)).status, 401);
+});
 
 test('voting list, details and results require a logged-in account', async () => {
   const doc = await active({ resultsVisibility: 'LIVE' });
@@ -65,14 +85,18 @@ test('concurrent repeated requests record exactly one ballot and one count', asy
   assert.equal(result.totalVotes, 1); assert.equal(result.options[0].count, 1);
   await assert.rejects(submitVote(doc.id, doc.options[1].id, donor), e => e.statusCode === 409);
 });
-test('different voters, optional changes and accurate multi-option totals', async () => {
-  const doc = await active({ allowVoteChange: true, resultsVisibility: 'LIVE' });
-  await Promise.all([submitVote(doc.id, doc.options[0].id, donor), submitVote(doc.id, doc.options[1].id, other)]);
-  await submitVote(doc.id, doc.options[2].id, donor);
+test('donation amounts do not increase votes and choices are final across sessions', async () => {
+  const doc = await active({ resultsVisibility: 'LIVE' });
+  await Promise.all([submitVote(doc.id, doc.options[0].id, donor), submitVote(doc.id, doc.options[1].id, secondDonor)]);
+  await assert.rejects(submitVote(doc.id, doc.options[1].id, donor), e => e.statusCode === 409);
   const result = await getSession(doc.id, donor);
-  assert.equal(result.totalVotes, 2); assert.deepEqual(result.options.map(o => o.count), [0, 1, 1]);
-  assert.deepEqual(result.options.map(o => o.percentage), [0, 50, 50]);
-  assert.equal((await statistics(doc.id)).totalVotes, 2);
+  assert.equal(result.totalVotes, 2); assert.deepEqual(result.options.map(o => o.count), [1, 1]);
+  assert.deepEqual(result.options.map(o => o.percentage), [50, 50]);
+  assert.equal((await statistics(doc.id)).eligibleUsers, 2);
+  const second = await createSession(payload({ campaignId: doc.campaignId }), admin);
+  await transitionSession(second.id, 'publish', admin);
+  await assert.rejects(submitVote(second.id, second.options[0].id, donor), e => e.statusCode === 409);
+  await assert.rejects(submitVote(doc.id, doc.options[0].id, admin), e => e.statusCode === 403);
 });
 test('eligibility, invalid options, expiration and private results are enforced by API', async () => {
   const doc = await active({ eligibility: 'DONOR' });
@@ -90,18 +114,23 @@ test('eligibility, invalid options, expiration and private results are enforced 
   assert.equal((await request(`/${doc.id}/results`, donor)).status, 200);
   assert.ok(await AuditLog.countDocuments({ entityId: doc.id, action: 'VOTING_ATTEMPT_DENIED' }) >= 3);
 });
-test('allowlist, zero votes and audit failure rollback', async () => {
-  const doc = await active({ eligibility: 'ALLOWLIST', eligibleUserIds: [donor.id], resultsVisibility: 'LIVE' });
+test('unpaid or other-campaign donations are ineligible and audit failures roll back ballots', async () => {
+  const doc = await active({ resultsVisibility: 'LIVE' });
+  const outsiderDoc = await User.create({ name: 'Other donor', email: 'other-donor@example.test', role: 'DONOR', status: 'ACTIVE', passwordHash: 'unused-test-hash' });
+  const outsider = { id: String(outsiderDoc._id), role: 'DONOR', status: 'ACTIVE' };
+  await Donation.create({ donorId: outsider.id, requestId: fixtureCampaign._id, beneficiaryId: fixtureBeneficiary._id, amount: 500, amountEth: .001, status: 'CONFIRMED' });
+  await Donation.create({ donorId: outsider.id, requestId: doc.campaignId, beneficiaryId: fixtureBeneficiary._id, amount: 500, amountEth: .001, status: 'CREATED' });
+  assert.equal((await getSession(doc.id, outsider)).isEligible, false);
+  await assert.rejects(submitVote(doc.id, doc.options[0].id, outsider), e => e.statusCode === 403);
   assert.equal((await getSession(doc.id, donor)).options[0].percentage, 0);
-  await assert.rejects(submitVote(doc.id, doc.options[0].id, other), e => e.statusCode === 403);
   const original = AuditLog.create;
   AuditLog.create = async () => { throw new Error('audit unavailable'); };
   try { await assert.rejects(submitVote(doc.id, doc.options[0].id, donor), /audit unavailable/); }
   finally { AuditLog.create = original; }
   assert.equal(await Vote.countDocuments({ sessionId: doc.id }), 0);
   assert.equal((await getSession(doc.id, donor)).totalVotes, 0);
+  await submitVote(doc.id, doc.options[0].id, donor);
 });
-
 test('concurrent ballot and close never produce a vote after closure', async () => {
   const doc = await active({ resultsVisibility: 'LIVE' });
   await Promise.allSettled([submitVote(doc.id, doc.options[0].id, donor), transitionSession(doc.id, 'close', admin)]);
@@ -112,7 +141,7 @@ test('concurrent ballot and close never produce a vote after closure', async () 
 });
 
 test('campaign evidence ownership, paid donation eligibility, concurrent changes and deadline', async () => {
-  const beneficiary = await Beneficiary.create({ userId: other.id, name: 'Test charity', contactEmail: 'charity@example.org' });
+  const beneficiary = fixtureBeneficiary;
   const campaign = await FundRequest.create({ beneficiaryId: beneficiary._id, title: 'Test campaign', description: 'Integration fixture', purpose: 'Water', requestedAmount: 10000 });
   const campaignId = String(campaign._id);
   await governance.updateGovernanceConfig({ threshold: 1, adminUserId: admin.id });
@@ -123,25 +152,45 @@ test('campaign evidence ownership, paid donation eligibility, concurrent changes
   await governance.submitEvidence(campaignId, { explanation: 'Documents provided' }, other.id, 'BENEFICIARY');
   await assert.rejects(governance.submitEvidence(campaignId, { explanation: 'Reset the round' }, other.id, 'BENEFICIARY'), e => e.statusCode === 409);
   await Donation.create({ donorId: donor.id, beneficiaryId: beneficiary._id, requestId: campaign._id, amount: 100, amountEth: .001, status: 'CREATED' });
-  await assert.rejects(governance.castVote(campaignId, { donorId: donor.id, vote: 'APPROVE' }), e => e.statusCode === 403);
-  await Donation.updateOne({ donorId: donor.id }, { status: 'CONFIRMED' });
-  await Promise.all([governance.castVote(campaignId, { donorId: donor.id, vote: 'APPROVE' }), governance.castVote(campaignId, { donorId: donor.id, vote: 'REJECT' })]);
+  await assert.rejects(governance.castVote(campaignId, { donorId: donor.id, vote: 'GENUINE' }), e => e.statusCode === 403);
+  await Donation.updateOne({ donorId: donor.id, requestId: campaign._id }, { status: 'CONFIRMED' });
+  const results = await Promise.allSettled([governance.castVote(campaignId, { donorId: donor.id, vote: 'FRAUD' }), governance.castVote(campaignId, { donorId: donor.id, vote: 'FRAUD' })]);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
   let doc = await GovernanceDispute.findOne({ campaignId });
-  assert.equal(doc.voting.votes.length, 1); assert.equal(doc.voting.totalWeight, 100);
+  assert.equal(doc.voting.votes.length, 1); assert.equal(doc.voting.totalWeight, 1);
   const publicData = await governance.getDisputeDetails(campaignId, donor.id);
   assert.equal(publicData.dispute.voting.votes, undefined); assert.equal(publicData.dispute.voting.voteCount, 1);
   assert.equal(publicData.dispute.reports[0].donorId, undefined);
   const adminData = await governance.getDisputeDetails(campaignId, admin.id, 'ADMIN');
   assert.equal(adminData.dispute.reports[0].details, 'Please review the documentation');
-  await governance.castVote(campaignId, { donorId: donor.id, vote: 'REJECT' });
+  await assert.rejects(governance.castVote(campaignId, { donorId: donor.id, vote: 'GENUINE' }), e => e.statusCode === 409);
   await GovernanceDispute.updateOne({ campaignId }, { 'voting.endDate': new Date(Date.now() - 1) });
-  await assert.rejects(governance.castVote(campaignId, { donorId: donor.id, vote: 'APPROVE' }), e => e.statusCode === 409);
+  await assert.rejects(governance.castVote(campaignId, { donorId: donor.id, vote: 'GENUINE' }), e => e.statusCode === 409);
   const resolved = await governance.finalizeDispute(campaignId, admin.id);
   assert.equal(resolved.result, 'REJECTED');
   doc = await GovernanceDispute.findOne({ campaignId });
   assert.equal(doc.refunds.refundRecords[0].status, 'PENDING'); assert.equal(doc.refunds.refundRecords[0].txHash, undefined);
-  assert.equal((await Donation.findOne({ donorId: donor.id })).status, 'CONFIRMED');
+  assert.equal((await Donation.findOne({ donorId: donor.id, requestId: campaign._id })).status, 'CONFIRMED');
   await assert.rejects(governance.finalizeDispute(campaignId, admin.id), e => e.statusCode === 409);
+});
+
+test('a donor cannot vote twice through the two campaign voting endpoints', async () => {
+  const session = await active({ resultsVisibility: 'LIVE' });
+  await GovernanceDispute.create({ campaignId: session.campaignId, campaignTitle: 'Campaign review', beneficiaryId: fixtureBeneficiary._id,
+    status: 'VOTING_OPEN', voting: { startDate: new Date(Date.now() - 1000), endDate: new Date(Date.now() + 3600000), votes: [] } });
+  await submitVote(session.id, session.options[0].id, donor);
+  await assert.rejects(governance.castVote(session.campaignId, { donorId: donor.id, vote: 'FRAUD' }), e => e.statusCode === 409);
+  await governance.castVote(session.campaignId, { donorId: secondDonor.id, vote: 'FRAUD' });
+  await assert.rejects(submitVote(session.id, session.options[0].id, secondDonor), e => e.statusCode === 409);
+  const result = await getSession(session.id, donor);
+  assert.equal(result.totalVotes, 2); assert.deepEqual(result.options.map(o => o.count), [1, 1]);
+  const detail = await governance.getDisputeDetails(session.campaignId, secondDonor.id);
+  assert.equal(detail.eligibility.hasVoted, true); assert.equal(detail.eligibility.votingPower, 1);
+  assert.equal(detail.dispute.voting.totalWeight, 2);
+  await Donation.create({ donorId: admin.id, requestId: session.campaignId, beneficiaryId: fixtureBeneficiary._id, amount: 1000, amountEth: .001, status: 'CONFIRMED' });
+  await assert.rejects(submitVote(session.id, session.options[0].id, admin), e => e.statusCode === 403);
+  await governance.finalizeDispute(session.campaignId, admin.id);
+  assert.equal((await getSession(session.id, donor)).status, 'CLOSED');
 });
 
 test('voting seed adds consistent samples and preserves existing and later user votes on rerun', async () => {
@@ -149,7 +198,7 @@ test('voting seed adds consistent samples and preserves existing and later user 
   await submitVote(existingSession.id, existingSession.options[0].id, donor);
   const existingUser = await User.findById(donor.id).lean();
   const result = await seedVotingData();
-  assert.deepEqual(result, { createdSessions: 6, skippedSessions: 0, createdVotes: 14, createdDemoUsers: 6 });
+  assert.deepEqual(result, { createdSessions: 6, skippedSessions: 0, createdVotes: 0, createdDemoUsers: 0 });
   const samples = await VotingSession.find({ description: /^SAMPLE DATA/ }).sort({ title: 1 });
   assert.equal(samples.length, 6);
   assert.deepEqual(samples.map(s => s.status).sort(), ['CLOSED', 'DRAFT', 'PAUSED', 'PUBLISHED', 'PUBLISHED', 'PUBLISHED']);
@@ -158,7 +207,9 @@ test('voting seed adds consistent samples and preserves existing and later user 
     assert.equal(sample.totalVotes, sample.options.reduce((sum, option) => sum + option.count, 0));
   }
   const review = samples.find(s => s.title.includes('Donor transparency'));
-  await submitVote(String(review._id), String(review.options[1]._id), donor);
+  const seedVoter = await User.create({ name: 'Seed vote tester', email: 'seed-voter@example.test', role: 'DONOR', status: 'ACTIVE', passwordHash: 'unused-test-hash' });
+  await Donation.create({ donorId: seedVoter._id, requestId: review.campaignId, beneficiaryId: fixtureBeneficiary._id, amount: 100, amountEth: .001, status: 'CONFIRMED' });
+  await submitVote(String(review._id), String(review.options[1]._id), { id: String(seedVoter._id), role: 'DONOR', status: 'ACTIVE' });
   const preserved = await VotingSession.findById(review._id).lean();
   const count = await AuditLog.countDocuments({ action: 'VOTING_DEMO_SEEDED' });
   const rerun = await seedVotingData({ now: new Date(Date.now() + 86400000) });

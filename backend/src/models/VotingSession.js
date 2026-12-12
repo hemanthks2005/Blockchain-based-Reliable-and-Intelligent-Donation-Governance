@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 
 const { Schema } = mongoose;
 const votingSessionSchema = new Schema({
+  campaignId: { type: Schema.Types.ObjectId, ref: 'FundRequest', index: true },
+  campaignTitle: { type: String, default: '' },
   title: { type: String, required: true, maxlength: 160 },
   description: { type: String, required: true, maxlength: 5000 },
   options: [{ label: { type: String, required: true, maxlength: 200 }, count: { type: Number, default: 0, min: 0 } }],

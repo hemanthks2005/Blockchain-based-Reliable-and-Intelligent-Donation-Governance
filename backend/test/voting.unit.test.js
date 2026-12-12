@@ -5,10 +5,10 @@ import { authenticate } from '../src/middleware/auth.middleware.js';
 import { validateRegister } from '../src/validators/auth.validator.js';
 
 const voter = { id: '67abc1234567890123456781', role: 'DONOR', status: 'ACTIVE' };
-const input = () => ({ title: 'Choose a priority', description: 'Community priorities', options: ['Water', 'Health', 'Education'], startDate: new Date(Date.now() - 1000).toISOString(), endDate: new Date(Date.now() + 86400000).toISOString() });
-test('validates multiple options and rejects duplicate labels, bad dates, and invalid rules', () => {
-  assert.equal(validateSession(input()).options.length, 3);
-  for (const fields of [{ options: ['A'] }, { options: ['A', ' a '] }, { endDate: 'invalid' }, { startDate: null }, { eligibility: 'ADMIN' }, { allowVoteChange: 'true' }, { eligibility: 'ALLOWLIST', eligibleUserIds: [] }, { eligibleUserIds: ['$ne'] }, { title: {} }]) {
+const input = () => ({ title: 'Choose a priority', description: 'Community priorities', campaignId: '67abc1234567890123456799', options: ['Genuine', 'Fraud'], startDate: new Date(Date.now() - 1000).toISOString(), endDate: new Date(Date.now() + 86400000).toISOString() });
+test('requires a campaign, fixed Genuine/Fraud choices and immutable donor votes', () => {
+  assert.deepEqual(validateSession(input()).options.map(o => o.label), ['Genuine', 'Fraud']);
+  for (const fields of [{ campaignId: null }, { allowVoteChange: true }, { options: ['A'] }, { options: ['A', ' a '] }, { endDate: 'invalid' }, { startDate: null }, { eligibility: 'ADMIN' }, { allowVoteChange: 'true' }, { eligibility: 'ALLOWLIST', eligibleUserIds: [] }, { eligibleUserIds: ['$ne'] }, { title: {} }]) {
     assert.throws(() => validateSession({ ...input(), ...fields }), e => e.statusCode === 400);
   }
 });
@@ -23,9 +23,9 @@ test('session dates control upcoming, active and expired paused sessions', () =>
 test('eligibility rejects guests, disabled accounts and other roles', () => {
   assert.equal(eligible({ eligibility: 'ALL' }, null), false);
   assert.equal(eligible({ eligibility: 'ALL' }, { ...voter, status: 'SUSPENDED' }), false);
-  assert.equal(eligible({ eligibility: 'DONOR' }, voter), true);
+  assert.equal(eligible({ campaignId: '67abc1234567890123456799' }, voter, 100), true);
   assert.equal(eligible({ eligibility: 'BENEFICIARY' }, voter), false);
-  assert.equal(eligible({ eligibility: 'ALLOWLIST', eligibleUserIds: [voter.id] }, voter), true);
+  assert.equal(eligible({ campaignId: '67abc1234567890123456799' }, voter, 0), false);
   assert.equal(eligible({ eligibility: 'ALLOWLIST', eligibleUserIds: [] }, voter), false);
 });
 test('public results hide totals, allowlists and choices until permitted', () => {

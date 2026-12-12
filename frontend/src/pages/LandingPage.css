@@ -140,3 +140,13 @@
   .landing h1 { font-size: clamp(2.65rem, 11vw, 3.5rem) !important; line-height: 1.08 !important; }
   .landing h2 { font-size: 1.9rem !important; line-height: 1.2 !important; }
 }
+.landing-contact { background: #f3f7f2; border-top: 1px solid #e0e8dd; }
+.landing-contact-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; }
+.landing-contact-grid p { max-width: 440px; font-size: .88rem; }
+.landing-contact-links { display: grid; gap: 14px; min-width: 0; }
+.landing-contact-links a { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px 12px; padding: 20px 22px; background: #fff; border: 1px solid #dbe6d9; border-radius: 12px; }
+.landing-contact-links a > span:first-child { font-size: .72rem; color: #61726e; }
+.landing-contact-links strong { grid-column: 1; font-size: .92rem; font-weight: 600; color: #183e32; overflow-wrap: anywhere; }
+.landing-contact-links a > span:last-child { grid-column: 2; grid-row: 1 / 3; align-self: center; color: #087761; }
+.landing-contact-links a:hover { border-color: #087761; }
+@media(max-width:640px) { .landing-contact-grid { grid-template-columns: minmax(0,1fr); gap: 24px; } .landing-contact-links strong { font-size: .83rem; } }

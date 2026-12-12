@@ -7,7 +7,8 @@ import donationService from '../services/donation.service';
 import * as govService from '../services/governance.service';
 import { useAuth } from '../context/AuthContext';
 import { ReportCampaignModal } from '../components/common/ReportCampaignModal';
-import { GovernanceDisputeCard } from '../components/common/GovernanceDisputeCard';
+import { DonorActivity } from '../components/donor/DonorActivity';
+import { DonorCampaignReviews } from '../components/donor/DonorCampaignReviews';
 
 export function DonorDashboard() {
   const { currentUser, user, updateProfile } = useAuth();
@@ -15,19 +16,21 @@ export function DonorDashboard() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const currentTab = location.hash ? location.hash.replace('#', '') : 'dashboard';
+  const requestedTab = location.hash.slice(1);
+  const currentTab = ['browse', 'donations', 'transactions', 'profile'].includes(requestedTab) ? requestedTab : 'dashboard';
 
   const [selectedCampaign, setSelectedCampaign] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [trackingDonation, setTrackingDonation] = useState(null);
   const [isTrackingOpen, setIsTrackingOpen] = useState(false);
   const [myDonations, setMyDonations] = useState([]);
-  const [loadingDonations, setLoadingDonations] = useState(false);
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [loadingDonations, setLoadingDonations] = useState(true);
+  const [donationsError, setDonationsError] = useState('');
 
   // Governance Dispute & Reporting State
   const [activeDisputes, setActiveDisputes] = useState([]);
   const [loadingDisputes, setLoadingDisputes] = useState(false);
+  const [disputesError, setDisputesError] = useState('');
   const [isReportOpen, setIsReportOpen] = useState(false);
   const [reportingCampaign, setReportingCampaign] = useState(null);
 
@@ -59,21 +62,16 @@ export function DonorDashboard() {
     }
   }, [activeUser]);
 
-  // Handle smooth scroll when navigating to #donations, #transactions, or #profile
+  // Each sidebar destination is a separate view, starting at the top.
   useEffect(() => {
-    if (location.hash === '#donations' || location.hash === '#transactions') {
-      const el = document.getElementById('donations-history-section');
-      if (el) el.scrollIntoView({ behavior: 'smooth' });
-    } else if (location.hash === '#profile') {
-      const el = document.getElementById('profile-section');
-      if (el) el.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [location.hash]);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    document.querySelector('.dashboard-main')?.scrollTo({ top: 0, behavior: 'auto' });
+  }, [currentTab]);
 
   const [stats, setStats] = useState({
-    totalDonatedInr: '₹ 48,000',
-    campaignsSupported: 2,
-    transactions: 2,
+    totalDonatedInr: '₹ 0',
+    campaignsSupported: 0,
+    transactions: 0,
   });
 
   // Helper to resolve relevant campaign imagery
@@ -182,10 +180,12 @@ export function DonorDashboard() {
 
   const loadDisputes = async () => {
     setLoadingDisputes(true);
+    setDisputesError('');
     try {
       const list = await govService.fetchAllDisputes();
       setActiveDisputes(Array.isArray(list) ? list : []);
     } catch (err) {
+      setDisputesError('Campaign reviews could not be updated.');
       console.warn('Could not load governance disputes:', err);
     } finally {
       setLoadingDisputes(false);
@@ -194,41 +194,32 @@ export function DonorDashboard() {
 
   const loadDonations = async () => {
     setLoadingDonations(true);
+    setDonationsError('');
     try {
       const items = await donationService.getMyDonations();
       const list = Array.isArray(items) ? items : items?.donations || [];
       setMyDonations(list);
 
-      // Compute dynamic stats
-      if (list.length > 0) {
-        let totalInr = 0;
-        let totalEth = 0;
-        const uniqueCampaigns = new Set();
-
-        list.forEach((d) => {
-          totalInr += Number(d.amount || 0);
-          totalEth += Number(d.amountEth || (d.amount ? d.amount / 160000 : 0));
-          if (d.requestId) uniqueCampaigns.add(d.requestId.toString());
-        });
-
-        setStats({
-          totalDonatedInr: `₹ ${totalInr.toLocaleString('en-IN')}`,
-          campaignsSupported: uniqueCampaigns.size || list.length,
-          transactions: list.length,
-        });
-      }
+      const confirmed = list.filter(d => ['CONFIRMED', 'ALLOCATED', 'COMPLETED'].includes(d.status));
+      const campaignIds = new Set(confirmed.map(d => String(d.requestId?._id || d.requestId?.id || d.requestId)).filter(id => id && id !== 'undefined'));
+      setStats({
+        totalDonatedInr: `₹ ${confirmed.reduce((sum, d) => sum + Number(d.amount || 0), 0).toLocaleString('en-IN')}`,
+        campaignsSupported: campaignIds.size,
+        transactions: list.length,
+      });
     } catch (err) {
+      setDonationsError('Your records could not be updated. Please try again.');
       console.warn('Could not load donor donations:', err);
     } finally {
       setLoadingDonations(false);
     }
   };
 
+  useEffect(() => { loadDonations(); }, [activeUser?.id, activeUser?._id]);
   useEffect(() => {
-    loadDonations();
-    loadCampaigns();
-    loadDisputes();
-  }, []);
+    if (currentTab === 'dashboard' || currentTab === 'browse') loadCampaigns();
+    if (currentTab === 'dashboard') loadDisputes();
+  }, [currentTab]);
 
   const handleOpenDonate = (campaign) => {
     setSelectedCampaign(campaign);
@@ -314,10 +305,6 @@ export function DonorDashboard() {
     }
   };
 
-  const filteredDonations = statusFilter === 'ALL'
-    ? myDonations
-    : myDonations.filter((d) => d.status === statusFilter);
-
   // Derive initials for avatar
   const donorInitials = (profileForm.name || activeUser?.name || 'Donor')
     .split(' ')
@@ -328,7 +315,7 @@ export function DonorDashboard() {
     .toUpperCase();
 
   return (
-    <DashboardLayout activeTab={currentTab}>
+    <DashboardLayout activeTab={currentTab} showWelcome={currentTab === 'dashboard' || currentTab === 'profile'}>
       
       {currentTab === 'profile' ? (
         /* ============================================================== */
@@ -753,12 +740,16 @@ export function DonorDashboard() {
             </div>
           </div>
         </div>
+      ) : currentTab === 'donations' || currentTab === 'transactions' ? (
+        <DonorActivity mode={currentTab} donations={myDonations} loading={loadingDonations} error={donationsError} onRefresh={loadDonations} onTrack={handleOpenTrack} />
       ) : (
         /* ============================================================== */
         /* STANDARD DONOR OVERVIEW DASHBOARD (Cards, Initiatives, Donations) */
         /* ============================================================== */
         <>
-          {/* 3 Pastel Stat Cards */}
+          {currentTab === 'dashboard' && <>
+          <header className="donor-overview-heading"><h1>Your giving overview</h1><p>Track your contributions and review the campaigns you support.</p></header>
+          {/* Giving summary */}
           <div
             style={{
               display: 'grid',
@@ -778,7 +769,7 @@ export function DonorDashboard() {
                 </div>
               </div>
               <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                Total Philanthropic Impact
+                Total paid donations
               </div>
             </div>
 
@@ -804,61 +795,29 @@ export function DonorDashboard() {
                 </span>
               </div>
               <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                On-Chain Blockchain Receipts
+                Donations recorded
               </div>
             </div>
           </div>
 
-          {/* Active Governance Review & Weighted Donor Voting Section */}
-          {activeDisputes.length > 0 && (
-            <div style={{ marginBottom: '40px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
-                <div>
-                  <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-dark)', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span>⚖️</span> Active Governance Disputes & Donor Weighted Voting
-                  </h2>
-                  <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', margin: '4px 0 0 0' }}>
-                    Campaigns flagged by community donors. Cast your weighted vote based on your past donation stake to decide whether to resume releases or trigger refunds.
-                  </p>
-                </div>
-                <span className="badge-pending" style={{ fontSize: '0.78rem' }}>
-                  {activeDisputes.filter((d) => d.status !== 'RESOLVED_APPROVED' && d.status !== 'RESOLVED_REJECTED').length} Active Under Review
-                </span>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '20px' }}>
-                {activeDisputes.map((dispute) => (
-                  <GovernanceDisputeCard
-                    key={dispute.campaignId || dispute._id}
-                    campaignId={dispute.campaignId}
-                    initialDispute={dispute}
-                    onVoteCast={() => {
-                      loadDisputes();
-                      loadCampaigns();
-                    }}
-                    onFinalized={() => {
-                      loadDisputes();
-                      loadCampaigns();
-                      loadDonations();
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
+          <DonorCampaignReviews disputes={activeDisputes} donations={myDonations} loading={loadingDisputes || loadingDonations} error={disputesError} onRefresh={loadDisputes} />
+          </>}
+          {currentTab === 'browse' && <header className="donor-overview-heading"><Link className="btn-secondary" to="/donor" style={{ display: 'inline-flex', marginBottom: '16px' }}>← Back to Dashboard</Link><h1>Browse Campaigns</h1><p>Explore approved initiatives and choose a campaign to support.</p></header>}
 
           {/* Featured Campaigns Section */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-dark)' }}>
-          Featured Verified Initiatives
+          {currentTab === 'browse' ? 'All Verified Initiatives' : 'Featured Verified Initiatives'}
         </h2>
-        <Link to="/campaigns" style={{ color: 'var(--accent-blue)', fontSize: '0.85rem', fontWeight: 600 }}>
+        {currentTab === 'dashboard' && <Link to="/donor#browse" style={{ color: 'var(--accent-blue)', fontSize: '0.85rem', fontWeight: 600 }}>
           View All Campaigns →
-        </Link>
+        </Link>}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '24px', marginBottom: '40px' }}>
-        {campaigns.map((camp) => (
+      {loadingCampaigns && !campaigns.length && <p role="status">Loading campaigns…</p>}
+      {!loadingCampaigns && !campaigns.length && <p role="status">No approved campaigns are available yet.</p>}
+      <div className="donor-featured-grid">
+        {(currentTab === 'browse' ? campaigns : campaigns.slice(0, 3)).map((camp) => (
           <div
             key={camp.id || camp._id}
             className="bridge-card"
@@ -903,7 +862,7 @@ export function DonorDashboard() {
                 by {camp.beneficiary || 'NGO Hope'}
               </div>
               <h3 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: '6px' }}>
-                {camp.title}
+                <Link to={`/donor/campaigns/${camp.id || camp._id}`}>{camp.title}</Link>
               </h3>
               <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '14px', flex: 1, lineHeight: 1.5 }}>
                 {camp.desc}
@@ -978,144 +937,13 @@ export function DonorDashboard() {
               >
                 <span>🚨</span> Report Suspicious Campaign
               </button>
+              <Link to={`/donor/campaigns/${camp.id || camp._id}`} style={{ textAlign: 'center', marginTop: '12px', color: 'var(--primary-green)', fontWeight: 600 }}>View campaign details →</Link>
             </div>
           </div>
         ))}
       </div>
 
-      {/* Real On-Chain Donation History Section (Sprint 5 Deliverable) */}
-      <div id="donations-history-section" className="bridge-card" style={{ padding: '24px', marginBottom: '30px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
-          <div>
-            <h2 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--text-dark)', margin: 0 }}>
-              My Philanthropic Contributions & On-Chain Audit History
-            </h2>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', margin: '4px 0 0 0' }}>
-              Every transaction is cryptographically registered on the local Ethereum smart contract
-            </p>
-          </div>
-
-          <div style={{ display: 'flex', gap: '8px' }}>
-            {['ALL', 'CONFIRMED', 'CREATED'].map((st) => (
-              <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '20px',
-                  border: statusFilter === st ? '1px solid var(--primary-green)' : '1px solid var(--border-light)',
-                  backgroundColor: statusFilter === st ? 'rgba(5, 150, 105, 0.1)' : 'transparent',
-                  color: statusFilter === st ? 'var(--primary-green)' : 'var(--text-muted)',
-                  fontSize: '0.78rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                {st}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {loadingDonations ? (
-          <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
-            Loading on-chain donation history...
-          </div>
-        ) : filteredDonations.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
-            No donations recorded yet. Choose a campaign above to make your first verified donation!
-          </div>
-        ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)', textAlign: 'left' }}>
-                  <th style={{ padding: '12px 8px', fontWeight: 600 }}>Date</th>
-                  <th style={{ padding: '12px 8px', fontWeight: 600 }}>Initiative</th>
-                  <th style={{ padding: '12px 8px', fontWeight: 600 }}>Beneficiary</th>
-                  <th style={{ padding: '12px 8px', fontWeight: 600 }}>Amount</th>
-                  <th style={{ padding: '12px 8px', fontWeight: 600 }}>Status</th>
-                  <th style={{ padding: '12px 8px', fontWeight: 600 }}>Tx Hash / Ref</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'right', fontWeight: 600 }}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredDonations.map((d) => {
-                  const hash = d.blockchainTxHash || d.txHash || d.razorpayPaymentId;
-                  const shortHash = hash ? `${hash.substring(0, 8)}...${hash.substring(hash.length - 6)}` : 'Verified';
-                  return (
-                    <tr key={d._id || d.donationId} style={{ borderBottom: '1px solid var(--border-light)' }}>
-                      <td style={{ padding: '12px 8px', whiteSpace: 'nowrap' }}>
-                        {new Date(d.createdAt || Date.now()).toLocaleDateString('en-IN', {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric',
-                        })}
-                      </td>
-                      <td style={{ padding: '12px 8px', fontWeight: 600, color: 'var(--text-dark)' }}>
-                        {d.requestTitle || 'Community Support'}
-                      </td>
-                      <td style={{ padding: '12px 8px', color: 'var(--text-muted)' }}>
-                        {d.beneficiaryName || 'NGO Hope'}
-                      </td>
-                      <td style={{ padding: '12px 8px' }}>
-                        <span style={{ fontWeight: 700, color: 'var(--primary-green)', fontSize: '0.95rem' }}>
-                          ₹{Number(d.amount || 0).toLocaleString('en-IN')}
-                        </span>
-                        {d.paymentMethod && (
-                          <span style={{ color: 'var(--text-muted)', fontSize: '0.72rem', display: 'block' }}>
-                            {d.paymentMethod}
-                          </span>
-                        )}
-                      </td>
-                      <td style={{ padding: '12px 8px' }}>
-                        {d.status === 'REFUNDED' ? (
-                          <span
-                            style={{
-                              padding: '3px 8px',
-                              borderRadius: 'var(--radius-full)',
-                              fontSize: '0.72rem',
-                              fontWeight: 700,
-                              backgroundColor: '#fee2e2',
-                              color: '#b91c1c',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                            }}
-                          >
-                            ↩️ REFUNDED
-                          </span>
-                        ) : (
-                          <span className="badge-approved" style={{ fontSize: '0.72rem' }}>
-                            {d.status}
-                          </span>
-                        )}
-                      </td>
-                      <td style={{ padding: '12px 8px', fontFamily: 'var(--font-mono)', fontSize: '0.78rem' }}>
-                        <div>{shortHash}</div>
-                        {d.blockNumber && (
-                          <span style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>
-                            Block #{d.blockNumber}
-                          </span>
-                        )}
-                      </td>
-                      <td style={{ padding: '12px 8px', textAlign: 'right' }}>
-                        <button
-                          onClick={() => handleOpenTrack(d)}
-                          className="btn-secondary"
-                          style={{ padding: '5px 12px', fontSize: '0.76rem', borderRadius: '4px' }}
-                        >
-                          🔍 Track Lifecycle
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      {currentTab === 'dashboard' && <DonorActivity donations={myDonations} loading={loadingDonations} error={donationsError} onRefresh={loadDonations} onTrack={handleOpenTrack} compact />}
     </>
   )}
 

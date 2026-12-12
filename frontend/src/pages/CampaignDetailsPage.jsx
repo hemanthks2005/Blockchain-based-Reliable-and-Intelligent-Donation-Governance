@@ -8,7 +8,7 @@ import * as govService from '../services/governance.service';
 
 
 
-export function CampaignDetailsPage() {
+export function CampaignDetailsPage({ dashboard = false }) {
   const { id } = useParams();
   const [activeTab, setActiveTab] = useState('about');
   const [isDonateOpen, setIsDonateOpen] = useState(false);
@@ -88,6 +88,7 @@ export function CampaignDetailsPage() {
   return (
     <div style={{ backgroundColor: 'var(--bg-app)', minHeight: 'calc(100vh - 70px)', padding: 'clamp(20px, 4vw, 40px) 0 80px' }}>
       <div className="container">
+        <Link className="btn-secondary" to={dashboard ? '/donor#browse' : '/campaigns'} style={{ display: 'inline-flex', marginBottom: '20px' }}>← Back to Campaigns</Link>
         
         {/* Campaign Header / Hero (Screen 6) */}
         <div

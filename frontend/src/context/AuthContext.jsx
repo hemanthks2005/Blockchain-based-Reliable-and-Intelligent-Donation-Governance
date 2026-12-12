@@ -66,6 +66,9 @@ export function AuthProvider({ children }) {
   // Login handler
   const login = useCallback(async (email, password) => {
     const result = await authService.login({ email, password });
+    // Dashboard effects can run before React's storage-sync effects.
+    localStorage.setItem('bridge_token', result.accessToken);
+    localStorage.setItem('bridge_user', JSON.stringify(result.user));
     setCurrentUser(result.user);
     setToken(result.accessToken);
     return result;
@@ -75,6 +78,7 @@ export function AuthProvider({ children }) {
   const register = useCallback(async (payload) => {
     const result = await authService.register(payload);
     if (result.data?.accessToken) {
+      localStorage.setItem('bridge_token', result.data.accessToken);
       setCurrentUser({
         id: result.data.userId,
         name: result.data.name,
