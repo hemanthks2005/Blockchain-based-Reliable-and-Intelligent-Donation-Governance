@@ -8,8 +8,13 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "seed": "node src/scripts/seed.js",
+    "seed:campaigns": "node src/scripts/seed-campaigns.js",
     "lint": "eslint src/",
-    "lint:fix": "eslint src/ --fix"
+    "lint:fix": "eslint src/ --fix",
+    "test": "node --test test/*.test.js",
+    "test:integration": "node --test test/voting.integration.test.js",
+    "create-admin": "node src/scripts/create-admin.js",
+    "seed:voting": "node src/scripts/seed-voting.js"
   },
   "keywords": [
     "blockchain",
@@ -33,6 +38,7 @@
     "morgan": "^1.10.0"
   },
   "devDependencies": {
+    "mongodb-memory-server": "^12.0.0",
     "nodemon": "^3.1.0",
     "solc": "^0.8.20"
   }

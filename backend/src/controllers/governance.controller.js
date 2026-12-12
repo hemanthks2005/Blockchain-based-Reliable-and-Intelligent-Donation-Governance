@@ -40,7 +40,7 @@ export async function submitEvidence(req, res, next) {
     const result = await governanceService.submitEvidence(
       campaignId,
       { explanation, documents, images, videos },
-      beneficiaryUserId
+      beneficiaryUserId, req.user.role
     );
 
     res.status(200).json({
@@ -61,7 +61,7 @@ export async function getDisputeDetails(req, res, next) {
     const { campaignId } = req.params;
     const currentUserId = req.user?.id || req.user?._id || null;
 
-    const result = await governanceService.getDisputeDetails(campaignId, currentUserId);
+    const result = await governanceService.getDisputeDetails(campaignId, currentUserId, req.user?.role);
 
     res.status(200).json({
       success: true,
@@ -126,7 +126,7 @@ export async function finalizeDispute(req, res, next) {
 export async function getAllDisputes(req, res, next) {
   try {
     const { status } = req.query;
-    const list = await governanceService.getAllDisputes({ status });
+    const list = await governanceService.getAllDisputes({ status, actorRole: req.user?.role });
 
     res.status(200).json({
       success: true,

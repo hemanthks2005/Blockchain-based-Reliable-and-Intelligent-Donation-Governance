@@ -1,3 +1,4 @@
+import { getCampaignImage } from '../utils/campaignImage';
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { DonationModal } from '../components/common/DonationModal';
@@ -5,19 +6,7 @@ import { ReportCampaignModal } from '../components/common/ReportCampaignModal';
 import { GovernanceDisputeCard } from '../components/common/GovernanceDisputeCard';
 import * as govService from '../services/governance.service';
 
-function getCampaignImage(title = '', desc = '') {
-  const text = `${title} ${desc}`.toLowerCase();
-  if (text.includes('water') || text.includes('scarcity') || text.includes('well') || text.includes('flood') || text.includes('clean water')) {
-    return '/images/campaign_water.jpg';
-  }
-  if (text.includes('edu') || text.includes('school') || text.includes('child') || text.includes('learn') || text.includes('stem')) {
-    return '/images/campaign_education.jpg';
-  }
-  if (text.includes('medic') || text.includes('health') || text.includes('doctor') || text.includes('surgery') || text.includes('care') || text.includes('icu')) {
-    return '/images/hero_hands.jpg';
-  }
-  return '/images/hero_heart_hands.jpg';
-}
+
 
 export function CampaignDetailsPage() {
   const { id } = useParams();
@@ -71,6 +60,7 @@ export function CampaignDetailsPage() {
           title: data.title,
           beneficiary: data.beneficiaryName || data.beneficiaryId?.name || 'NGO Hope',
           verified: true,
+          isDemo: Boolean(data.isDemo),
           status: data.status || 'APPROVED',
           isFrozen: Boolean(data.isFrozen || data.status === 'UNDER_REVIEW'),
           freezeReason: data.freezeReason || null,
@@ -118,7 +108,7 @@ export function CampaignDetailsPage() {
               alt={campaign.title}
               style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
               onError={(e) => {
-                e.currentTarget.src = '/images/campaign_water.jpg';
+                e.currentTarget.src = '/images/campaign_clean_water.jpg';
               }}
             />
           </div>
@@ -132,7 +122,7 @@ export function CampaignDetailsPage() {
             {/* Beneficiary Badge */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
               <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>👤 by {campaign.beneficiary}</span>
-              <span className="badge-approved">✓ Verified</span>
+              <span className="badge-approved">{campaign.isDemo ? 'Demo campaign' : '✓ Verified'}</span>
             </div>
 
             <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '24px' }}>

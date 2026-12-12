@@ -100,19 +100,6 @@ export function Navbar() {
           >
             Contact
           </a>
-          <Link
-            to="/diagnostics"
-            style={{
-              fontSize: '0.85rem',
-              fontWeight: 500,
-              color: 'var(--text-light)',
-              padding: '6px 12px',
-              borderRadius: 'var(--radius-sm)',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            Diagnostics
-          </Link>
         </nav>
 
         {/* Desktop Right Auth Area */}
@@ -206,6 +193,8 @@ export function Navbar() {
             lineHeight: 1,
           }}
           aria-label="Toggle navigation menu"
+          aria-expanded={mobileMenuOpen}
+          aria-controls="mobile-navigation"
         >
           {mobileMenuOpen ? '✕' : '☰'}
         </button>
@@ -214,6 +203,7 @@ export function Navbar() {
       {/* Mobile Drawer Menu */}
       {mobileMenuOpen && (
         <div
+          id="mobile-navigation"
           className="mobile-only"
           style={{
             backgroundColor: '#ffffff',
@@ -273,18 +263,6 @@ export function Navbar() {
           >
             Contact
           </a>
-          <Link
-            to="/diagnostics"
-            onClick={closeMenu}
-            style={{
-              fontSize: '0.95rem',
-              fontWeight: 500,
-              color: 'var(--text-muted)',
-              padding: '6px 0',
-            }}
-          >
-            System Diagnostics
-          </Link>
 
           <div style={{ height: '1px', backgroundColor: 'var(--border-light)', margin: '8px 0' }} />
 

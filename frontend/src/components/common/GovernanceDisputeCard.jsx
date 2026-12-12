@@ -28,7 +28,8 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
     loadDispute();
   }, [campaignId]);
 
-  if (loading || !data || !data.dispute) return null;
+  if (loading) return <p role="status">Loading governance details…</p>;
+  if (!data || !data.dispute) return <p>Governance details are unavailable.</p>;
 
   const { dispute, campaign, eligibility } = data;
 
@@ -74,11 +75,12 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
   const approveWeight = Number(dispute.voting?.approveWeight || 0);
   const rejectWeight = Number(dispute.voting?.rejectWeight || 0);
   const totalWeight = approveWeight + rejectWeight;
-  const approvePct = totalWeight > 0 ? Math.round((approveWeight / totalWeight) * 100) : 50;
-  const rejectPct = totalWeight > 0 ? 100 - approvePct : 50;
+  const approvePct = totalWeight > 0 ? Math.round((approveWeight / totalWeight) * 100) : 0;
+  const rejectPct = totalWeight > 0 ? 100 - approvePct : 0;
 
   const isFrozen = campaign.isFrozen || dispute.status === 'FROZEN_PENDING_EVIDENCE' || dispute.status === 'VOTING_OPEN';
-  const isVotingOpen = dispute.status === 'VOTING_OPEN' || dispute.status === 'EVIDENCE_SUBMITTED';
+  const votingRound = dispute.status === 'VOTING_OPEN' || dispute.status === 'EVIDENCE_SUBMITTED';
+  const isVotingOpen = votingRound && new Date(dispute.voting?.endDate) > new Date();
   const isResolved = dispute.status === 'RESOLVED_APPROVED' || dispute.status === 'RESOLVED_REJECTED';
 
   return (
@@ -294,7 +296,7 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
       )}
 
       {/* VOTING & LIVE TALLY SECTION */}
-      {isVotingOpen && (
+      {(votingRound || isResolved) && (
         <div
           style={{
             border: '1px solid var(--border-light)',
@@ -305,10 +307,10 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
             <h4 style={{ fontSize: '0.98rem', fontWeight: 800, color: 'var(--text-dark)', margin: 0 }}>
-              🗳️ Live Weighted Community Voting
+              🗳️ Weighted Community Voting
             </h4>
             <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              Total Stake Cast: <strong>{totalWeight.toLocaleString('en-IN')} Votes</strong> ({dispute.voting?.votes?.length || 0} donors)
+              Total Stake Cast: <strong>{totalWeight.toLocaleString('en-IN')} Votes</strong> ({dispute.voting?.voteCount || 0} donors)
             </div>
           </div>
 
@@ -361,7 +363,7 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
                     </span>
                   ) : (
                     <span>
-                      Authenticated Community Member: <strong>5,000 Weighted Demo Votes</strong>
+                      A confirmed donation to this campaign is required to vote.
                     </span>
                   )}
                 </div>
@@ -386,7 +388,7 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
             <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
               <button
                 type="button"
-                disabled={voting}
+                disabled={voting || !eligibility?.isEligible || !isVotingOpen}
                 onClick={() => handleVote('APPROVE')}
                 style={{
                   flex: 1,
@@ -407,7 +409,7 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
 
               <button
                 type="button"
-                disabled={voting}
+                disabled={voting || !eligibility?.isEligible || !isVotingOpen}
                 onClick={() => handleVote('REJECT')}
                 style={{
                   flex: 1,
@@ -443,15 +445,15 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
             <h4 style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--danger-red)', margin: 0 }}>
-              🔄 Automated On-Chain Refund Ledger
+              🔄 Refund Review Queue
             </h4>
             <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--danger-red)' }}>
-              Total Refunded: ₹{Number(dispute.refunds.totalRefundAmount || 0).toLocaleString('en-IN')}
+              Total Pending Refund: ₹{Number(dispute.refunds.totalRefundAmount || 0).toLocaleString('en-IN')}
             </span>
           </div>
 
           <div style={{ fontSize: '0.82rem', color: 'var(--text-main)', marginBottom: '10px' }}>
-            Because the community rejected the beneficiary's evidence by weighted majority, further disbursements were terminated and automatic refunds were broadcasted on Ethereum:
+            Because the community rejected the beneficiary's evidence by weighted majority, further disbursements were terminated and refund requests are pending payment processing:
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -476,7 +478,7 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
                   </div>
                 </div>
                 <span className="badge-approved" style={{ fontSize: '0.7rem' }}>
-                  ✓ Refund Processed
+                  {rec.status === 'PROCESSED' ? '✓ Refund Processed' : 'Pending processing'}
                 </span>
               </div>
             ))}
@@ -485,7 +487,7 @@ export function GovernanceDisputeCard({ campaignId, onStatusChange }) {
       )}
 
       {/* ADMIN FINALIZATION ACTION */}
-      {isVotingOpen && (
+      {votingRound && role === ROLES.ADMIN && (
         <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', paddingTop: '10px', borderTop: '1px solid var(--border-light)' }}>
           <button
             type="button"

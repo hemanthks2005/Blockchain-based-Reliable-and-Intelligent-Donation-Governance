@@ -9,6 +9,15 @@ services:
       - '27017:27017'
     volumes:
       - mongodb_data:/data/db
+    command: ['mongod', '--replSet', 'rs0', '--bind_ip_all']
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet --eval "try { rs.status().ok } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'mongodb:27017'}]}).ok }"
+      interval: 5s
+      timeout: 5s
+      retries: 30
     networks:
       - bridge_net
 
@@ -38,14 +47,16 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=5000
-      - MONGODB_URI=mongodb://mongodb:27017/bridge_db
-      - JWT_SECRET=bridge_super_secret_jwt_key_production_2026_x789
+      - MONGODB_URI=mongodb://mongodb:27017/bridge_db?replicaSet=rs0
+      - JWT_SECRET=${JWT_SECRET:?Set a private JWT_SECRET of at least 32 characters}
       - JWT_EXPIRES_IN=7d
       - GANACHE_RPC_URL=http://ganache:8545
       - CLIENT_URL=http://localhost
     depends_on:
-      - mongodb
-      - ganache
+      mongodb:
+        condition: service_healthy
+      ganache:
+        condition: service_started
     networks:
       - bridge_net
 

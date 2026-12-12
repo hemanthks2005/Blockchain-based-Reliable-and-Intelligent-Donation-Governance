@@ -10,17 +10,15 @@ console.log(' Starting BRIDGE Fullstack Platform (Sprint 1)');
 console.log('======================================================\n');
 
 // Start backend with nodemon for auto-reload
-const backend = spawn('npm', ['run', 'dev'], {
+const backend = spawn(process.execPath, ['node_modules/nodemon/bin/nodemon.js', 'src/server.js'], {
   cwd: path.join(__dirname, 'backend'),
   stdio: 'inherit',
-  shell: true,
 });
 
 // Start frontend
-const frontend = spawn('npm', ['run', 'dev'], {
+const frontend = spawn(process.execPath, ['node_modules/vite/bin/vite.js'], {
   cwd: path.join(__dirname, 'frontend'),
   stdio: 'inherit',
-  shell: true,
 });
 
 const cleanup = () => {

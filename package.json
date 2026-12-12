@@ -1,7 +1,7 @@
 {
   "name": "bridge-monorepo",
   "version": "1.0.0",
-  "description": "BRIDGE — Blockchain-based Reliable and Intelligent Donation Governance Engine",
+  "description": "BRIDGE â€” Blockchain-based Reliable and Intelligent Donation Governance Engine",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,8 +9,10 @@
     "dev:backend": "npm --prefix backend run start",
     "dev:frontend": "npm --prefix frontend run dev",
     "seed": "npm --prefix backend run seed",
+    "seed:campaigns": "npm --prefix backend run seed:campaigns",
     "build": "npm --prefix frontend run build",
-    "lint": "npm --prefix backend run lint"
+    "lint": "npm --prefix backend run lint",
+    "seed:voting": "npm --prefix backend run seed:voting"
   },
   "keywords": [
     "blockchain",

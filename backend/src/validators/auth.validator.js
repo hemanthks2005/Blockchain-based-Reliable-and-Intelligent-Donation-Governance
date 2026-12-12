@@ -1,5 +1,5 @@
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const ALLOWED_ROLES = ['DONOR', 'BENEFICIARY', 'ADMIN'];
+const ALLOWED_ROLES = ['DONOR', 'BENEFICIARY'];
 
 export function validateRegister(req, res, next) {
   const { name, email, password, role } = req.body;
@@ -17,7 +17,7 @@ export function validateRegister(req, res, next) {
     errors.push({ field: 'password', message: 'Password must be at least 6 characters long' });
   }
 
-  if (role && !ALLOWED_ROLES.includes(role.toUpperCase())) {
+  if (role && (typeof role !== 'string' || !ALLOWED_ROLES.includes(role.toUpperCase()))) {
     errors.push({
       field: 'role',
       message: `Role must be one of: ${ALLOWED_ROLES.join(', ')}`,

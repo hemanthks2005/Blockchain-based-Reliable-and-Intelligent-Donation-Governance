@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth, ROLES } from '../context/AuthContext';
 import { BridgeLogo } from '../components/common/BridgeLogo';
@@ -7,7 +7,7 @@ import { API_URL } from '../services/api';
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, switchRole } = useAuth();
+  const { login } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -17,24 +17,6 @@ export function LoginPage() {
   const [isNetworkError, setIsNetworkError] = useState(false);
 
   const from = location.state?.from?.pathname;
-
-  // Prevent browser from auto-filling or auto-saving credentials
-  useEffect(() => {
-    setEmail('');
-    setPassword('');
-    const t1 = setTimeout(() => {
-      setEmail('');
-      setPassword('');
-    }, 120);
-    const t2 = setTimeout(() => {
-      setEmail('');
-      setPassword('');
-    }, 350);
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-    };
-  }, []);
 
   const navigateAfterLogin = (role) => {
     let targetPath = from;
@@ -71,23 +53,6 @@ export function LoginPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleDemoBypass = (preferredRole) => {
-    let targetRole = preferredRole;
-    if (!targetRole) {
-      if (email.toLowerCase().includes('admin') || email.toLowerCase().includes('hemanth')) targetRole = ROLES.ADMIN;
-      else if (email.toLowerCase().includes('beneficiary')) targetRole = ROLES.BENEFICIARY;
-      else targetRole = ROLES.DONOR;
-    }
-    switchRole(targetRole);
-    navigateAfterLogin(targetRole);
-  };
-
-  const getTargetDemoRole = () => {
-    if (email.toLowerCase().includes('admin') || email.toLowerCase().includes('hemanth')) return 'Admin';
-    if (email.toLowerCase().includes('beneficiary')) return 'Beneficiary';
-    return 'Donor';
   };
 
   return (
@@ -173,30 +138,7 @@ export function LoginPage() {
                   </svg>
                   <span>{error}</span>
                 </div>
-                {isNetworkError && (
-                  <div style={{ marginTop: '4px', paddingTop: '8px', borderTop: '1px dashed var(--accent-rose-border)' }}>
-                    <p style={{ margin: '0 0 8px 0', fontSize: '0.78rem', color: '#475569' }}>
-                      Backend at <code>{API_URL}</code> unreachable.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => handleDemoBypass()}
-                      style={{
-                        width: '100%',
-                        padding: '8px 12px',
-                        background: 'var(--primary-gradient)',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: 'var(--radius-sm)',
-                        fontWeight: 600,
-                        fontSize: '0.82rem',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      🚀 Enter Offline Preview as {getTargetDemoRole()}
-                    </button>
-                  </div>
-                )}
+                {isNetworkError && <p>Please restore the server connection and sign in again.</p>}
               </div>
             )}
 

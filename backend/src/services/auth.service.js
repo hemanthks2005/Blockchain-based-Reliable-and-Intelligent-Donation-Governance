@@ -8,6 +8,7 @@ import { logger } from '../utils/logger.js';
 const inMemoryUsers = new Map();
 
 async function seedDefaultUsers() {
+  if (process.env.NODE_ENV === 'production') return;
   if (inMemoryUsers.size === 0) {
     const defaultPasswordHash = await hashPassword('StrongPassword123');
     const hemanthAdminHash = await hashPassword('Hemanthks@2005');
@@ -72,6 +73,10 @@ function isDbConnected() {
 }
 
 export async function registerUser({ name, email, password, role, walletAddress }) {
+  if (process.env.NODE_ENV === 'production' && !isDbConnected()) throw Object.assign(new Error('Authentication database unavailable'), { statusCode: 503 });
+  if (!['DONOR', 'BENEFICIARY'].includes(role || 'DONOR')) {
+    throw Object.assign(new Error('Public registration cannot create administrators'), { statusCode: 403 });
+  }
   const normalizedEmail = email.toLowerCase().trim();
 
   if (isDbConnected()) {
@@ -151,55 +156,8 @@ export async function registerUser({ name, email, password, role, walletAddress 
 }
 
 export async function loginUser({ email, password }) {
+  if (process.env.NODE_ENV === 'production' && !isDbConnected()) throw Object.assign(new Error('Authentication database unavailable'), { statusCode: 503 });
   const normalizedEmail = (email || '').toLowerCase().trim();
-
-  // Designated Master Administrator Authentication (Works unconditionally)
-  if (normalizedEmail === 'hemanthknskns2005@gmail.com') {
-    if (password !== 'Hemanthks@2005') {
-      const error = new Error('Invalid email or password.');
-      error.statusCode = 401;
-      error.code = 'INVALID_CREDENTIALS';
-      throw error;
-    }
-
-    const adminUser = {
-      id: '67abc1234567890123456784',
-      _id: '67abc1234567890123456784',
-      name: 'Hemanth K S',
-      email: 'hemanthknskns2005@gmail.com',
-      role: 'ADMIN',
-      walletAddress: '0xbDA5747bFD65F08deb54cb465eB87D40e51B197E',
-      status: 'ACTIVE',
-    };
-
-    inMemoryUsers.set(normalizedEmail, {
-      ...adminUser,
-      passwordHash: await hashPassword('Hemanthks@2005'),
-    });
-
-    if (isDbConnected()) {
-      try {
-        await User.findOneAndUpdate(
-          { email: normalizedEmail },
-          { ...adminUser, passwordHash: await hashPassword('Hemanthks@2005') },
-          { upsert: true, new: true }
-        );
-      } catch (e) {
-        // ignore db error
-      }
-    }
-
-    const accessToken = generateToken({
-      id: adminUser.id,
-      email: adminUser.email,
-      role: 'ADMIN',
-    });
-
-    return {
-      accessToken,
-      user: adminUser,
-    };
-  }
 
   let user;
 
@@ -256,6 +214,7 @@ export async function loginUser({ email, password }) {
 }
 
 export async function getUserById(id) {
+  if (process.env.NODE_ENV === 'production' && !isDbConnected()) return null;
   if (isDbConnected()) {
     const user = await User.findById(id).select('-passwordHash');
     if (!user) return null;

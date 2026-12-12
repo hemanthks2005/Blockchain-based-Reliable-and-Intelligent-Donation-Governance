@@ -1,316 +1,96 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import * as govService from '../services/governance.service';
+import './LandingPage.css';
+import { getCampaignImage } from '../utils/campaignImage';
+
+const steps = [
+  ['01', 'Find a cause you believe in', 'Explore approved campaigns in education, healthcare, clean water, and community support. Review the purpose and funding goal before you give.'],
+  ['02', 'Give with a clear record', 'Sign in to contribute to a campaign. Your donation history and transaction details help you follow your contribution.'],
+  ['03', 'Follow what happens next', 'Check campaign progress and fund release updates. If something looks wrong, submit a report for governance review.'],
+];
+const questions = [
+  ['Do I need an account to donate?', 'Yes. You can browse campaigns without an account. Sign in or register to donate, view campaign details, or report a concern.'],
+  ['How are campaigns approved?', 'Beneficiaries submit a request describing their initiative and funding needs. Administrators review requests before approved campaigns appear in the campaign directory.'],
+  ['How can I track my contribution?', 'Your donor dashboard brings together your donation history and available transaction records. Open a campaign to review its funding progress and updates.'],
+  ['What if I have a concern about a campaign?', 'Use the report icon on a campaign and describe your concern with specific observations. Reports enter the governance review process and can lead to a campaign being placed under review.'],
+];
 
 export function LandingPage() {
-  const stats = [
-    { icon: '📁', value: '5+', label: 'Active Campaigns' },
-    { icon: '👥', value: '200+', label: 'Trusted Donors' },
-    { icon: '🛡️', value: '₹ 10,00,000+', label: 'Funds Raised' },
-    { icon: '⏱️', value: '100%', label: 'Transparent' },
-  ];
-
-  const featuredCampaigns = [
-    {
-      id: '1',
-      title: 'Education for Every Child',
-      desc: 'Provide quality education, books, and learning resources to underprivileged children in rural areas.',
-      image: '/images/campaign_education.jpg',
-      raised: '₹8,50,000',
-      goal: '₹10,00,000',
-      percent: 85,
-    },
-    {
-      id: '2',
-      title: 'Medical Support',
-      desc: 'Help critical patients get life-saving essential treatment, surgery assistance, and medicines.',
-      image: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?auto=format&fit=crop&w=600&q=80',
-      raised: '₹5,20,000',
-      goal: '₹8,00,000',
-      percent: 65,
-    },
-    {
-      id: '3',
-      title: 'Clean Water Initiative',
-      desc: 'Bring clean, safe drinking water to remote villages and schools through solar water wells.',
-      image: '/images/campaign_clean_water.jpg',
-      raised: '₹3,75,000',
-      goal: '₹6,00,000',
-      percent: 62,
-    },
-  ];
+  const [campaigns, setCampaigns] = useState([]);
+  const [status, setStatus] = useState('loading');
+  useEffect(() => {
+    let active = true;
+    govService.fetchRequests('APPROVED').then(items => {
+      if (active) { setCampaigns(Array.isArray(items) ? items : []); setStatus('ready'); }
+    }).catch(() => { if (active) setStatus('error'); });
+    return () => { active = false; };
+  }, []);
+  const money = value => `₹${Number(value || 0).toLocaleString('en-IN')}`;
 
   return (
-    <div style={{ backgroundColor: 'var(--bg-app)', minHeight: '100vh', paddingBottom: '80px' }}>
-      
-      {/* Hero Section (Screen 1) */}
-      <section
-        style={{
-          backgroundColor: '#ffffff',
-          borderBottom: '1px solid var(--border-light)',
-          padding: 'clamp(36px, 6vw, 68px) 0 clamp(40px, 6vw, 70px)',
-        }}
-      >
+    <div className="landing">
+      <section className="landing-hero">
         <div className="container">
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))',
-              gap: 'clamp(32px, 5vw, 56px)',
-              alignItems: 'center',
-            }}
-          >
-            {/* Left Content */}
-            <div>
-              <h1
-                style={{
-                  fontSize: 'clamp(2.6rem, 5vw, 3.8rem)',
-                  fontWeight: 800,
-                  color: 'var(--text-dark)',
-                  lineHeight: 1.1,
-                  letterSpacing: '-0.03em',
-                  marginBottom: '16px',
-                }}
-              >
-                BRIDGE
-              </h1>
-
-              <h2
-                style={{
-                  fontSize: 'clamp(1.2rem, 2.5vw, 1.5rem)',
-                  fontWeight: 700,
-                  color: 'var(--text-main)',
-                  lineHeight: 1.35,
-                  marginBottom: '18px',
-                }}
-              >
-                Blockchain-based Reliable and Intelligent Donation Governance
-              </h2>
-
-              <p
-                style={{
-                  fontSize: 'clamp(0.95rem, 1.8vw, 1.05rem)',
-                  color: 'var(--text-muted)',
-                  lineHeight: 1.6,
-                  marginBottom: '32px',
-                  maxWidth: '520px',
-                }}
-              >
-                Transparent. Secure. Trusted. Making donations more accountable with blockchain technology.
-              </p>
-
-              <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
-                <Link
-                  to="/campaigns"
-                  className="btn-primary"
-                  style={{ padding: '13px 26px', fontSize: '0.98rem' }}
-                >
-                  Explore Campaigns
-                </Link>
-                <a
-                  href="#about"
-                  className="btn-secondary"
-                  style={{ padding: '13px 26px', fontSize: '0.98rem' }}
-                >
-                  Learn More
-                </a>
+          <div className="landing-hero-grid">
+            <div className="landing-hero-copy">
+              <span className="landing-eyebrow"><span className="landing-dot" /> A little generosity. A lasting difference.</span>
+              <h1>Give with heart.<br /><span>Follow the impact.</span></h1>
+              <p className="landing-lead">Bring hope to a cause you care about, with approved campaigns, clear donation records, and a community that holds giving accountable.</p>
+              <div className="landing-actions">
+                <Link to="/campaigns" className="btn-primary">Explore campaigns <span aria-hidden="true">↗</span></Link>
+                <a href="#how-it-works" className="btn-secondary">How it works <span aria-hidden="true">↓</span></a>
               </div>
+              <p className="landing-hero-note">Built on blockchain. Centered on people.</p>
             </div>
-
-            {/* Right Image (Exact Hands holding red wooden heart from reference image) */}
-            <div style={{ position: 'relative' }}>
-              <div
-                style={{
-                  borderRadius: 'var(--radius-xl)',
-                  overflow: 'hidden',
-                  boxShadow: 'var(--shadow-lg)',
-                  border: '4px solid #ffffff',
-                  height: 'clamp(260px, 35vw, 390px)',
-                }}
-              >
-                <img
-                  src="/images/hero_heart_hands.jpg"
-                  alt="Hands Holding Red Wooden Heart - BRIDGE Donation Governance"
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'cover',
-                    display: 'block',
-                  }}
-                  onError={(e) => {
-                    // Fallback to warm philanthropic photo
-                    e.currentTarget.src = 'https://images.unsplash.com/photo-1518398046578-8cca57782e17?auto=format&fit=crop&w=800&q=80';
-                  }}
-                />
-              </div>
+            <div className="landing-hero-visual">
+              <img src="/images/hero_heart_hands.jpg" alt="Hands gently holding a red heart" fetchpriority="high" width="800" height="680" />
+              <div className="landing-image-caption"><span className="landing-caption-icon" aria-hidden="true">♡</span><div><strong>Good intentions deserve clear outcomes.</strong><span>Make your next act of kindness count.</span></div></div>
+              <span className="landing-photo-label">Together, we build a BRIDGE.</span>
             </div>
-
           </div>
-
-          {/* Floating Metric Stats Bar (Screen 1) - Fully Mobile Responsive */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
-              gap: '16px',
-              marginTop: 'clamp(36px, 5vw, 56px)',
-            }}
-          >
-            {stats.map((s, idx) => (
-              <div
-                key={idx}
-                className="bridge-card"
-                style={{
-                  padding: '18px 20px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '14px',
-                  borderRadius: 'var(--radius-md)',
-                }}
-              >
-                <div
-                  style={{
-                    width: '44px',
-                    height: '44px',
-                    borderRadius: '50%',
-                    backgroundColor: 'var(--primary-green-light)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '1.25rem',
-                    flexShrink: 0,
-                  }}
-                >
-                  {s.icon}
-                </div>
-                <div>
-                  <div style={{ fontSize: 'clamp(1.15rem, 2.5vw, 1.35rem)', fontWeight: 800, color: 'var(--text-dark)' }}>
-                    {s.value}
-                  </div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                    {s.label}
-                  </div>
-                </div>
-              </div>
-            ))}
+          <div className="landing-trust-strip">
+            {[
+              ['01', 'Approved campaigns', 'Reviewed before they reach you'],
+              ['02', 'Traceable contributions', 'A record of your generosity'],
+              ['03', 'Community oversight', 'A voice in accountable giving'],
+            ].map(([number, title, desc]) => <div key={number}><span>{number}</span><div><strong>{title}</strong><p>{desc}</p></div></div>)}
           </div>
-
         </div>
       </section>
 
-      {/* Featured Campaigns Section */}
-      <section style={{ padding: 'clamp(40px, 6vw, 64px) 0' }}>
+      <section className="landing-section" aria-labelledby="campaign-heading">
         <div className="container">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '32px', flexWrap: 'wrap', gap: '12px' }}>
-            <div>
-              <h2 style={{ fontSize: 'clamp(1.4rem, 3vw, 1.75rem)', fontWeight: 700, marginBottom: '6px' }}>
-                Featured Campaigns
-              </h2>
-              <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem' }}>
-                Explore verified initiatives and track real-time blockchain disbursements.
-              </p>
-            </div>
-            <Link to="/campaigns" style={{ color: 'var(--primary-green)', fontWeight: 600, fontSize: '0.9rem' }}>
-              View All →
-            </Link>
+          <div className="landing-section-heading"><div><span className="landing-eyebrow">Find your reason to give</span><h2 id="campaign-heading">Small acts. Meaningful change.</h2><p>Discover initiatives working toward a better everyday life.</p></div><Link to="/campaigns" className="landing-text-link">View all campaigns <span aria-hidden="true">→</span></Link></div>
+          <div className="landing-campaign-grid">
+            {campaigns.slice(0, 3).map(campaign => {
+              const id = campaign._id || campaign.id;
+              const goal = Number(campaign.approvedAmount || campaign.requestedAmount || 0);
+              const raised = Number(campaign.collectedAmount || 0);
+              const progress = goal > 0 ? Math.max(0, Math.min(100, raised / goal * 100)) : 0;
+              return <article className="landing-campaign" key={id}>
+                <div className="landing-campaign-image"><img src={campaign.image || getCampaignImage(campaign.title, campaign.description || campaign.purpose)} alt={campaign.title} loading="lazy" onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = '/images/hero_heart_hands.jpg'; }} /><span>{campaign.isDemo ? 'Demo campaign' : '✓ Approved campaign'}</span></div>
+                <div className="landing-campaign-body"><p className="landing-campaign-by">By {campaign.beneficiaryName || campaign.beneficiaryId?.name || 'Community beneficiary'}</p><h3>{campaign.title}</h3><p className="landing-campaign-desc">{campaign.description || campaign.purpose || 'Support a community initiative and follow its progress.'}</p><div className="landing-campaign-amount"><strong>{money(raised)} <small>raised</small></strong><span>of {money(goal)}</span></div><div className="landing-progress" role="progressbar" aria-label={`${campaign.title} funding progress`} aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progress}%` }} /></div><Link to={`/campaigns/${id}`} className="btn-secondary">View campaign <span aria-hidden="true">↗</span></Link></div>
+              </article>;
+            })}
           </div>
-
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
-              gap: '24px',
-            }}
-          >
-            {featuredCampaigns.map((camp) => (
-              <div
-                key={camp.id}
-                className="bridge-card"
-                style={{
-                  overflow: 'hidden',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  borderRadius: 'var(--radius-md)',
-                }}
-              >
-                <div style={{ position: 'relative', height: '190px', overflow: 'hidden' }}>
-                  <img
-                    src={camp.image}
-                    alt={camp.title}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                    onError={(e) => {
-                      e.currentTarget.src = 'https://images.unsplash.com/photo-1532629345422-7515f3d16bb6?auto=format&fit=crop&w=600&q=80';
-                    }}
-                  />
-                  <div
-                    style={{
-                      position: 'absolute',
-                      top: '12px',
-                      right: '12px',
-                      backgroundColor: 'rgba(255, 255, 255, 0.95)',
-                      padding: '4px 10px',
-                      borderRadius: 'var(--radius-full)',
-                      fontSize: '0.72rem',
-                      fontWeight: 700,
-                      color: 'var(--primary-green)',
-                      boxShadow: 'var(--shadow-sm)',
-                    }}
-                  >
-                    Verified Cause
-                  </div>
-                </div>
-
-                <div style={{ padding: '20px', flex: 1, display: 'flex', flexDirection: 'column' }}>
-                  <h3 style={{ fontSize: '1.15rem', fontWeight: 700, marginBottom: '8px' }}>
-                    {camp.title}
-                  </h3>
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '18px', flex: 1, lineHeight: 1.5 }}>
-                    {camp.desc}
-                  </p>
-
-                  <div style={{ marginBottom: '16px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 600, marginBottom: '6px' }}>
-                      <span style={{ color: 'var(--primary-green)' }}>{camp.raised}</span>
-                      <span style={{ color: 'var(--text-muted)' }}>/ {camp.goal}</span>
-                    </div>
-                    <div className="progress-bar-bg">
-                      <div className="progress-bar-fill" style={{ width: `${camp.percent}%` }} />
-                    </div>
-                  </div>
-
-                  <Link
-                    to={`/campaigns/${camp.id}`}
-                    className="btn-primary"
-                    style={{ width: '100%', padding: '10px', fontSize: '0.9rem' }}
-                  >
-                    Donate Now
-                  </Link>
-                </div>
-              </div>
-            ))}
-          </div>
+          {status === 'loading' && <p className="landing-empty" role="status">Loading approved campaigns…</p>}
+          {status === 'error' && <div className="landing-empty" role="status">Campaigns couldn’t be loaded right now. <Link to="/campaigns">Visit the campaign directory →</Link></div>}
+          {status === 'ready' && !campaigns.length && <div className="landing-empty">New causes are on the way. Approved campaigns will appear here when available.</div>}
         </div>
       </section>
 
-      {/* About Section */}
-      <section id="about" style={{ backgroundColor: '#ffffff', borderTop: '1px solid var(--border-light)', padding: '60px 0' }}>
-        <div className="container" style={{ textAlign: 'center', maxWidth: '780px' }}>
-          <span className="badge-approved" style={{ marginBottom: '14px' }}>
-            Decentralized Governance
-          </span>
-          <h2 style={{ fontSize: 'clamp(1.5rem, 3.5vw, 2rem)', marginBottom: '16px' }}>
-            Why BRIDGE is Different
-          </h2>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.98rem', lineHeight: 1.7, marginBottom: '32px' }}>
-            Unlike traditional charity platforms where administrative overhead and tracking gaps obscure where your donation ends up, BRIDGE encodes every donation into immutable Ethereum smart contracts. Funds are only released to verified beneficiaries with supervisory approval and public cryptographic receipts.
-          </p>
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '14px', flexWrap: 'wrap' }}>
-            <Link to="/register" className="btn-primary" style={{ padding: '12px 24px' }}>
-              Join as Donor or Beneficiary
-            </Link>
-          </div>
-        </div>
+      <section id="how-it-works" className="landing-section landing-how">
+        <div className="container"><div className="landing-section-heading"><div><span className="landing-eyebrow">From intention to action</span><h2>A clearer way to make a difference.</h2><p>Three simple steps to giving with confidence.</p></div></div><div className="landing-steps">{steps.map(([number, title, desc]) => <article key={number}><span className="landing-step-number">{number}</span><h3>{title}</h3><p>{desc}</p></article>)}</div></div>
       </section>
 
+      <section id="about" className="landing-section">
+        <div className="container landing-about"><div className="landing-about-photo"><img src="/images/campaign_education.jpg" alt="Children learning together in a classroom" loading="lazy" width="700" height="560" /><span>More opportunity. More possibility.</span></div><div><span className="landing-eyebrow">The purpose behind BRIDGE</span><h2>Kindness connects us.<br />Accountability keeps us together.</h2><p>BRIDGE stands for Blockchain-based Reliable and Intelligent Donation Governance. We bring donors, beneficiaries, and administrators together around one shared purpose: making support easier to follow.</p><div className="landing-principles"><div><span aria-hidden="true">✓</span><div><h3>Clarity before you contribute</h3><p>Understand a campaign’s purpose, beneficiary, and funding needs.</p></div></div><div><span aria-hidden="true">✓</span><div><h3>Oversight beyond the donation</h3><p>Campaign review, fund release approvals, and community reports support accountable giving.</p></div></div></div><Link to="/register" className="landing-text-link">Become part of the community →</Link></div></div>
+      </section>
+
+      <section className="landing-section landing-faq"><div className="container landing-faq-grid"><div><span className="landing-eyebrow">A little more clarity</span><h2>Good questions.<br />Clear answers.</h2><p>Start here before making your first contribution.</p><a href="#contact" className="landing-text-link">Find your next step ↓</a></div><div>{questions.map(([question, answer]) => <details key={question}><summary>{question}<span aria-hidden="true">+</span></summary><p>{answer}</p></details>)}</div></div></section>
+
+      <section id="contact" className="landing-section landing-join"><div className="container"><div className="landing-join-panel"><div><span className="landing-eyebrow">Your next step starts here</span><h2>Be someone’s reason<br />to believe in better.</h2><p>Find a cause to support, or register as a beneficiary to submit an initiative for review.</p></div><div className="landing-join-actions"><Link to="/campaigns" className="btn-primary">Find a campaign ↗</Link><Link to="/register" className="btn-secondary">Register your initiative</Link><span>Already part of BRIDGE? <Link to="/login">Sign in →</Link></span></div></div></div></section>
     </div>
   );
 }

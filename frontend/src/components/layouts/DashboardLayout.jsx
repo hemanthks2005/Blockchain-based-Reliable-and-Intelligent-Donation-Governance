@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth, ROLES } from '../../context/AuthContext';
 import { BridgeLogo } from '../common/BridgeLogo';
+import { votingPath } from '../../routes/votingPaths';
 
 export function DashboardLayout({ children, activeTab: propActiveTab }) {
   const { currentUser, role, logout } = useAuth();
@@ -45,7 +46,7 @@ export function DashboardLayout({ children, activeTab: propActiveTab }) {
     { id: 'profile', label: 'Profile', icon: '👤', path: '/admin#profile' },
   ];
 
-  const navItems = role === ROLES.ADMIN ? adminNav : role === ROLES.BENEFICIARY ? beneficiaryNav : donorNav;
+  const navItems = [...(role === ROLES.ADMIN ? adminNav : role === ROLES.BENEFICIARY ? beneficiaryNav : donorNav), { id: 'voting', label: 'Community Voting', icon: '🗳️', path: votingPath(role) }];
   const dashboardHome = role === ROLES.ADMIN ? '/admin' : role === ROLES.BENEFICIARY ? '/beneficiary' : '/donor';
   const profilePath = role === ROLES.BENEFICIARY ? '/beneficiary#profile' : role === ROLES.ADMIN ? '/admin#profile' : '/donor#profile';
 

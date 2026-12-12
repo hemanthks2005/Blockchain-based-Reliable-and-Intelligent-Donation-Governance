@@ -1,22 +1,12 @@
+import { getCampaignImage } from '../utils/campaignImage';
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import { DonationModal } from '../components/common/DonationModal';
 import { ReportCampaignModal } from '../components/common/ReportCampaignModal';
 import * as govService from '../services/governance.service';
 
-function getCampaignImage(title = '', desc = '') {
-  const text = `${title} ${desc}`.toLowerCase();
-  if (text.includes('water') || text.includes('scarcity') || text.includes('well') || text.includes('flood') || text.includes('clean water')) {
-    return '/images/campaign_water.jpg';
-  }
-  if (text.includes('edu') || text.includes('school') || text.includes('child') || text.includes('learn') || text.includes('stem')) {
-    return '/images/campaign_education.jpg';
-  }
-  if (text.includes('medic') || text.includes('health') || text.includes('doctor') || text.includes('surgery') || text.includes('care') || text.includes('icu')) {
-    return '/images/hero_hands.jpg';
-  }
-  return '/images/hero_heart_hands.jpg';
-}
+
 
 function formatCampaign(req) {
   const goalVal = Number(req.approvedAmount || req.requestedAmount || 500000);
@@ -35,6 +25,7 @@ function formatCampaign(req) {
     percent: typeof req.percent === 'number' ? req.percent : percent,
     beneficiaryAddress: req.beneficiaryAddress || req.beneficiaryId?.walletAddress || '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
     status: req.status || 'APPROVED',
+    isDemo: Boolean(req.isDemo),
     isFrozen: Boolean(req.isFrozen || req.status === 'UNDER_REVIEW'),
     freezeReason: req.freezeReason || null,
   };
@@ -59,7 +50,7 @@ const DEFAULT_CAMPAIGNS = [
     title: 'Medical Support',
     beneficiary: 'Care Foundation',
     desc: 'Help critical patients get life-saving essential treatment, surgery assistance, and medicines.',
-    image: '/images/hero_hands.jpg',
+    image: '/images/campaign_healthcare.jpg',
     raised: '₹5,20,000',
     goal: '₹8,00,000',
     percent: 65,
@@ -71,7 +62,7 @@ const DEFAULT_CAMPAIGNS = [
     title: 'Clean Water Initiative',
     beneficiary: 'Water4All',
     desc: 'Bring clean, safe drinking water to remote villages and schools through solar water wells.',
-    image: '/images/campaign_water.jpg',
+    image: '/images/campaign_clean_water.jpg',
     raised: '₹3,75,000',
     goal: '₹6,00,000',
     percent: 62,
@@ -83,7 +74,7 @@ const DEFAULT_CAMPAIGNS = [
     title: 'Bengaluru water scarcity',
     beneficiary: 'NGO Hope',
     desc: 'Provide emergency clean water supply, water tankers, rainwater harvesting filters, and purification to drought-affected communities across Bengaluru.',
-    image: '/images/campaign_water.jpg',
+    image: '/images/campaign_clean_water.jpg',
     raised: '₹0',
     goal: '₹3,00,000',
     percent: 0,
@@ -92,6 +83,8 @@ const DEFAULT_CAMPAIGNS = [
 ];
 
 export function CampaignsListPage() {
+  const navigate = useNavigate();
+  const { isAuthenticated } = useAuth();
   const [selectedCampaign, setSelectedCampaign] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isReportOpen, setIsReportOpen] = useState(false);
@@ -145,7 +138,7 @@ export function CampaignsListPage() {
                 <img
                   src={camp.image}
                   alt={camp.title}
-                  onError={(e) => { e.currentTarget.src = '/images/campaign_water.jpg'; }}
+                  onError={(e) => { e.currentTarget.src = '/images/campaign_clean_water.jpg'; }}
                   style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 />
                 <div
@@ -162,7 +155,7 @@ export function CampaignsListPage() {
                     boxShadow: '0 2px 6px rgba(0,0,0,0.1)',
                   }}
                 >
-                  {camp.isFrozen ? '🔒 Under Review' : '✓ Verified'}
+                  {camp.isFrozen ? '🔒 Under Review' : camp.isDemo ? 'Demo campaign' : '✓ Verified'}
                 </div>
               </div>
 
@@ -210,6 +203,10 @@ export function CampaignsListPage() {
                   ) : (
                     <button
                       onClick={() => {
+                        if (!isAuthenticated) {
+                          navigate('/login', { state: { from: { pathname: `/campaigns/${camp.id || camp._id}` } } });
+                          return;
+                        }
                         setSelectedCampaign(camp);
                         setIsModalOpen(true);
                       }}
@@ -231,6 +228,10 @@ export function CampaignsListPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      if (!isAuthenticated) {
+                        navigate('/login', { state: { from: { pathname: `/campaigns/${camp.id || camp._id}` } } });
+                        return;
+                      }
                       setReportingCampaign(camp);
                       setIsReportOpen(true);
                     }}

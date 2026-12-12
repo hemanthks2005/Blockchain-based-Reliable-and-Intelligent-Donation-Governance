@@ -1,9 +1,10 @@
 import mongoose from 'mongoose';
-import crypto from 'crypto';
+import { transaction, fail, objectId } from './voting.service.js';
+import { getBeneficiaryById } from './beneficiary.service.js';
+import { GovernanceConfig } from '../models/GovernanceConfig.js';
 import { GovernanceDispute } from '../models/GovernanceDispute.js';
 import { FundRequest } from '../models/FundRequest.js';
 import { AuditLog } from '../models/AuditLog.js';
-import { Transaction } from '../models/Transaction.js';
 import { requestService } from './request.service.js';
 import { donationService } from './donation.service.js';
 import { logger } from '../utils/logger.js';
@@ -17,10 +18,10 @@ function isDbConnected() {
 }
 
 // Helper to record audit log
-async function logGovernanceAudit({ actorId, actorRole, action, entityId, metadata }) {
+async function logGovernanceAudit({ actorId, actorRole, action, entityId, metadata, dbSession }) {
   try {
     if (isDbConnected()) {
-      await AuditLog.create({
+      await AuditLog.create([{
         actorId,
         actorRole: actorRole || 'DONOR',
         action,
@@ -28,10 +29,11 @@ async function logGovernanceAudit({ actorId, actorRole, action, entityId, metada
         entityId: entityId ? new mongoose.Types.ObjectId(entityId.toString()) : null,
         metadata: metadata || {},
         timestamp: new Date(),
-      });
+      }], dbSession ? { session: dbSession } : {});
     }
     logger.info(`[GOVERNANCE AUDIT] ${action}: ${JSON.stringify(metadata)}`);
   } catch (err) {
+    if (dbSession) throw err;
     logger.warn(`Could not create governance audit log: ${err.message}`);
   }
 }
@@ -40,6 +42,10 @@ async function logGovernanceAudit({ actorId, actorRole, action, entityId, metada
  * 1. Get current governance configuration
  */
 export async function getGovernanceConfig() {
+  if (isDbConnected()) {
+    const stored = await GovernanceConfig.findById('governance');
+    globalReportThreshold = stored?.reportThreshold || 2;
+  }
   return {
     reportThreshold: globalReportThreshold,
     votingWindowHours: 48,
@@ -51,32 +57,36 @@ export async function getGovernanceConfig() {
  * 2. Update governance configuration (Admin)
  */
 export async function updateGovernanceConfig({ threshold, adminUserId }) {
+  if (threshold === undefined) fail(400, 'A threshold is required');
+  return transaction(async tx => {
   if (threshold !== undefined) {
     const parsed = Number(threshold);
-    if (isNaN(parsed) || parsed < 1) {
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1000) {
       const err = new Error('Threshold must be a positive integer greater than or equal to 1');
       err.statusCode = 400;
       throw err;
     }
-    globalReportThreshold = parsed;
+    await GovernanceConfig.findOneAndUpdate({ _id: 'governance' }, { reportThreshold: parsed }, { upsert: true, session: tx });
     await logGovernanceAudit({
+      dbSession: tx,
       actorId: adminUserId,
       actorRole: 'ADMIN',
       action: 'GOVERNANCE_THRESHOLD_UPDATED',
       metadata: { newThreshold: parsed },
     });
   }
-  return await getGovernanceConfig();
+  return { reportThreshold: Number(threshold), votingWindowHours: 48, status: 'ACTIVE' };
+  });
 }
 
 /**
  * Helper to find or create dispute object
  */
-async function findOrCreateDispute(campaignId, campaignDoc) {
+async function findOrCreateDispute(campaignId, campaignDoc, tx = null) {
   const cidStr = campaignId.toString();
 
   if (isDbConnected()) {
-    let dispute = await GovernanceDispute.findOne({ campaignId });
+    let dispute = await GovernanceDispute.findOne({ campaignId }).session(tx);
     if (!dispute) {
       dispute = new GovernanceDispute({
         campaignId,
@@ -88,7 +98,7 @@ async function findOrCreateDispute(campaignId, campaignDoc) {
         reportCount: 0,
         reports: [],
       });
-      await dispute.save();
+      if (tx) await dispute.save({ session: tx });
     }
     return dispute;
   } else {
@@ -142,7 +152,7 @@ async function findOrCreateDispute(campaignId, campaignDoc) {
 /**
  * 3. Donor reports suspicious campaign
  */
-export async function reportCampaign({
+async function reportCampaignInternal({
   campaignId,
   donorId,
   donorName = 'Anonymous Donor',
@@ -150,13 +160,16 @@ export async function reportCampaign({
   donorWallet = '',
   reason,
   details,
-}) {
+}, tx) {
+  await getGovernanceConfig();
+  if (typeof details !== 'string' || !details.trim() || details.length > 5000 || !['MISUSE_OF_FUNDS', 'SUSPICIOUS_ACTIVITY', 'FAKE_DOCUMENTATION', 'INACTION_NO_PROGRESS', 'OTHER'].includes(reason)) fail(400, 'A valid report reason and details are required');
   if (!campaignId || !reason || !details) {
     const err = new Error('campaignId, reason, and details are required to submit a report');
     err.statusCode = 400;
     throw err;
   }
 
+  objectId(campaignId);
   const campaign = await requestService.getRequestById(campaignId);
   if (!campaign) {
     const err = new Error('Campaign not found');
@@ -164,7 +177,7 @@ export async function reportCampaign({
     throw err;
   }
 
-  const dispute = await findOrCreateDispute(campaignId, campaign);
+  const dispute = await findOrCreateDispute(campaignId, campaign, tx);
 
   // Check if this donor already submitted a report on this campaign
   const existingReport = donorId
@@ -210,7 +223,7 @@ export async function reportCampaign({
         freezeReason: dispute.freezeReason,
         frozenAt: dispute.frozenAt,
         reportCount: dispute.reportCount,
-      });
+      }, { session: tx });
     } else {
       campaign.status = 'UNDER_REVIEW';
       campaign.isFrozen = true;
@@ -221,6 +234,7 @@ export async function reportCampaign({
     }
 
     await logGovernanceAudit({
+      dbSession: tx,
       actorId: donorId,
       actorRole: 'DONOR',
       action: 'CAMPAIGN_FROZEN_GOVERNANCE',
@@ -237,7 +251,7 @@ export async function reportCampaign({
     if (isDbConnected()) {
       await FundRequest.findByIdAndUpdate(campaignId, {
         reportCount: dispute.reportCount,
-      });
+      }, { session: tx });
     } else {
       campaign.reportCount = dispute.reportCount;
       campaign.updatedAt = new Date();
@@ -245,13 +259,14 @@ export async function reportCampaign({
   }
 
   if (isDbConnected()) {
-    await dispute.save();
+    await dispute.save({ session: tx });
   } else {
     dispute.updatedAt = new Date();
     inMemoryDisputes.set(campaignId.toString(), dispute);
   }
 
   await logGovernanceAudit({
+      dbSession: tx,
     actorId: donorId,
     actorRole: 'DONOR',
     action: 'DONOR_REPORTED_CAMPAIGN',
@@ -269,10 +284,10 @@ export async function reportCampaign({
     message: triggeredFreeze
       ? `Report recorded. The report threshold (${globalReportThreshold}) was reached: Campaign status is now UNDER REVIEW and funds have been frozen.`
       : `Report recorded successfully (${dispute.reportCount}/${globalReportThreshold} reports toward governance threshold).`,
-    dispute,
+    dispute: safeDispute(dispute),
     campaign,
     reportCount: dispute.reportCount,
-    isFrozen: dispute.isFrozen,
+    isFrozen: campaign.isFrozen,
     triggeredFreeze,
   };
 }
@@ -280,18 +295,19 @@ export async function reportCampaign({
 /**
  * 4. Beneficiary submits evidence (documents, images, videos, explanation)
  */
-export async function submitEvidence(campaignId, {
+async function submitEvidenceInternal(campaignId, {
   explanation,
   documents = [],
   images = [],
   videos = [],
-}, beneficiaryUserId) {
-  if (!explanation || !explanation.trim()) {
+}, beneficiaryUserId, actorRole, tx) {
+  if (typeof explanation !== 'string' || !explanation.trim() || explanation.length > 10000) {
     const err = new Error('A detailed written explanation of fund usage and work progress is required');
     err.statusCode = 400;
     throw err;
   }
 
+  objectId(campaignId);
   const campaign = await requestService.getRequestById(campaignId);
   if (!campaign) {
     const err = new Error('Campaign not found');
@@ -299,8 +315,17 @@ export async function submitEvidence(campaignId, {
     throw err;
   }
 
-  const dispute = await findOrCreateDispute(campaignId, campaign);
+  const dispute = await findOrCreateDispute(campaignId, campaign, tx);
 
+  const owner = await getBeneficiaryById(campaign.beneficiaryId?._id || campaign.beneficiaryId);
+  if (actorRole !== 'ADMIN' && String(owner?.userId) !== String(beneficiaryUserId)) fail(403, 'You cannot submit evidence for another beneficiary');
+  if (dispute.status !== 'FROZEN_PENDING_EVIDENCE') fail(409, 'Evidence can only open voting for a frozen campaign awaiting evidence');
+  for (const items of [documents, images, videos]) {
+    if (!Array.isArray(items) || items.length > 20) fail(400, 'Invalid evidence attachments');
+    for (const item of items) {
+      if (!item || typeof item.name !== 'string' || item.name.length > 200 || typeof item.url !== 'string' || item.url.length > 2048 || !/^https?:\/\//i.test(item.url)) fail(400, 'Evidence attachments require a name and an HTTP(S) URL');
+    }
+  }
   // Set evidence
   dispute.evidence = {
     explanation: explanation.trim(),
@@ -322,13 +347,14 @@ export async function submitEvidence(campaignId, {
   dispute.voting.totalWeight = 0;
 
   if (isDbConnected()) {
-    await dispute.save();
+    await dispute.save({ session: tx });
   } else {
     dispute.updatedAt = new Date();
     inMemoryDisputes.set(campaignId.toString(), dispute);
   }
 
   await logGovernanceAudit({
+      dbSession: tx,
     actorId: beneficiaryUserId,
     actorRole: 'BENEFICIARY',
     action: 'BENEFICIARY_SUBMITTED_EVIDENCE',
@@ -345,14 +371,15 @@ export async function submitEvidence(campaignId, {
   return {
     success: true,
     message: 'Evidence submitted successfully! The voting round is now open to eligible community donors.',
-    dispute,
+    dispute: safeDispute(dispute),
   };
 }
 
 /**
  * 5. Get dispute details, evidence, and donor voting eligibility
  */
-export async function getDisputeDetails(campaignId, currentUserId) {
+export async function getDisputeDetails(campaignId, currentUserId, actorRole) {
+  objectId(campaignId);
   const campaign = await requestService.getRequestById(campaignId);
   if (!campaign) {
     const err = new Error('Campaign not found');
@@ -372,7 +399,7 @@ export async function getDisputeDetails(campaignId, currentUserId) {
     const campaignDonations = await donationService.getDonationsForCampaign(campaignId);
     const donorDonations = campaignDonations.filter(
       (d) => (d.donorId?._id || d.donorId)?.toString() === currentUserId.toString() &&
-             (d.status === 'CONFIRMED' || d.status === 'ALLOCATED' || d.status === 'COMPLETED' || d.status === 'CREATED')
+             (d.status === 'CONFIRMED' || d.status === 'ALLOCATED' || d.status === 'COMPLETED')
     );
 
     if (donorDonations.length > 0) {
@@ -392,7 +419,7 @@ export async function getDisputeDetails(campaignId, currentUserId) {
 
   return {
     campaign,
-    dispute,
+    dispute: safeDispute(dispute, actorRole === 'ADMIN'),
     eligibility: {
       isEligible,
       donationAmount,
@@ -406,18 +433,19 @@ export async function getDisputeDetails(campaignId, currentUserId) {
 /**
  * 6. Cast weighted vote (Approve / Reject)
  */
-export async function castVote(campaignId, {
+async function castVoteInternal(campaignId, {
   donorId,
   donorName = 'Community Donor',
   donorWallet = '',
   vote, // 'APPROVE' | 'REJECT'
-}) {
+}, tx) {
   if (!['APPROVE', 'REJECT'].includes(vote)) {
     const err = new Error('Vote must be either "APPROVE" or "REJECT"');
     err.statusCode = 400;
     throw err;
   }
 
+  objectId(campaignId);
   const campaign = await requestService.getRequestById(campaignId);
   if (!campaign) {
     const err = new Error('Campaign not found');
@@ -425,7 +453,7 @@ export async function castVote(campaignId, {
     throw err;
   }
 
-  const dispute = await findOrCreateDispute(campaignId, campaign);
+  const dispute = await findOrCreateDispute(campaignId, campaign, tx);
 
   if (dispute.status !== 'VOTING_OPEN' && dispute.status !== 'EVIDENCE_SUBMITTED') {
     const err = new Error(`Voting is not active for this campaign. Current governance status: ${dispute.status}`);
@@ -437,21 +465,22 @@ export async function castVote(campaignId, {
   const campaignDonations = await donationService.getDonationsForCampaign(campaignId);
   const donorDonations = campaignDonations.filter(
     (d) => (d.donorId?._id || d.donorId)?.toString() === donorId.toString() &&
-           (d.status === 'CONFIRMED' || d.status === 'ALLOCATED' || d.status === 'COMPLETED' || d.status === 'CREATED')
+           (d.status === 'CONFIRMED' || d.status === 'ALLOCATED' || d.status === 'COMPLETED')
   );
 
   let weight = donorDonations.reduce((sum, d) => sum + Number(d.amount || 0), 0);
 
-  // If user has not donated to this campaign, allow a baseline demo vote weight of 1000 so the user can test easily in local demo mode,
-  // but prioritize real donation amount.
-  if (weight <= 0) {
-    weight = 5000; // Baseline governance weight for authenticated community member
-  }
+  if (!Number.isFinite(weight) || weight <= 0) fail(403, 'Only confirmed campaign donors can vote');
+  if (!dispute.voting?.startDate || new Date(dispute.voting.startDate) > new Date() || !dispute.voting?.endDate || new Date(dispute.voting.endDate) <= new Date()) fail(409, 'The voting period is not active');
 
   dispute.voting = dispute.voting || {};
   dispute.voting.votes = dispute.voting.votes || [];
 
-  // Check if donor already voted: update vote
+  // Normalize any legacy duplicate ballots before applying the current choice.
+  dispute.voting.votes = [...new Map([...dispute.voting.votes]
+    .sort((a, b) => new Date(a.votedAt) - new Date(b.votedAt))
+    .map(v => [String(v.donorId?._id || v.donorId), v])).values()];
+  // Existing voters can change their choice only during the voting window.
   const existingIndex = dispute.voting.votes.findIndex(
     (v) => (v.donorId?._id || v.donorId)?.toString() === donorId.toString()
   );
@@ -486,13 +515,14 @@ export async function castVote(campaignId, {
   dispute.voting.totalWeight = approveWeight + rejectWeight;
 
   if (isDbConnected()) {
-    await dispute.save();
+    await dispute.save({ session: tx });
   } else {
     dispute.updatedAt = new Date();
     inMemoryDisputes.set(campaignId.toString(), dispute);
   }
 
   await logGovernanceAudit({
+      dbSession: tx,
     actorId: donorId,
     actorRole: 'DONOR',
     action: 'GOVERNANCE_VOTE_CAST',
@@ -509,16 +539,17 @@ export async function castVote(campaignId, {
 
   return {
     success: true,
-    message: `Your ${vote} vote with weighted power of ${weight.toLocaleString('en-IN')} has been officially registered on-chain.`,
-    voting: dispute.voting,
-    dispute,
+    message: `Your ${vote} vote with weighted power of ${weight.toLocaleString('en-IN')} has been recorded successfully.`,
+    voting: safeDispute(dispute).voting,
+    dispute: safeDispute(dispute),
   };
 }
 
 /**
  * 7. Finalize Governance Voting (Calculate weighted result & Resume or Refund)
  */
-export async function finalizeDispute(campaignId, adminUserId) {
+async function finalizeDisputeInternal(campaignId, adminUserId, tx) {
+  objectId(campaignId);
   const campaign = await requestService.getRequestById(campaignId);
   if (!campaign) {
     const err = new Error('Campaign not found');
@@ -526,12 +557,22 @@ export async function finalizeDispute(campaignId, adminUserId) {
     throw err;
   }
 
-  const dispute = await findOrCreateDispute(campaignId, campaign);
+  const dispute = await findOrCreateDispute(campaignId, campaign, tx);
 
-  const approveWeight = Number(dispute.voting?.approveWeight || 0);
-  const rejectWeight = Number(dispute.voting?.rejectWeight || 0);
+  if (!['VOTING_OPEN', 'EVIDENCE_SUBMITTED'].includes(dispute.status)) fail(409, 'Only open voting disputes can be finalized');
+  if (!(dispute.voting?.votes?.length > 0)) fail(409, 'Cannot resolve a dispute without any votes');
 
-  // If no votes have been cast yet, default to APPROVE so the campaign can be restored
+  const ballots = [...new Map([...dispute.voting.votes]
+    .sort((a, b) => new Date(a.votedAt) - new Date(b.votedAt))
+    .map(v => [String(v.donorId?._id || v.donorId), v])).values()];
+  const approveWeight = ballots.filter(v => v.vote === 'APPROVE').reduce((sum, v) => sum + Number(v.weight), 0);
+  const rejectWeight = ballots.filter(v => v.vote === 'REJECT').reduce((sum, v) => sum + Number(v.weight), 0);
+  dispute.voting.votes = ballots;
+  dispute.voting.approveWeight = approveWeight;
+  dispute.voting.rejectWeight = rejectWeight;
+  dispute.voting.totalWeight = approveWeight + rejectWeight;
+
+  // Retain the existing tie-break policy for nonempty rounds.
   const isApproved = approveWeight >= rejectWeight;
 
   dispute.voting = dispute.voting || {};
@@ -549,7 +590,7 @@ export async function finalizeDispute(campaignId, adminUserId) {
         status: 'APPROVED',
         isFrozen: false,
         freezeReason: null,
-      });
+      }, { session: tx });
     } else {
       campaign.status = 'APPROVED';
       campaign.isFrozen = false;
@@ -558,6 +599,7 @@ export async function finalizeDispute(campaignId, adminUserId) {
     }
 
     await logGovernanceAudit({
+      dbSession: tx,
       actorId: adminUserId,
       actorRole: 'ADMIN',
       action: 'DISPUTE_RESOLVED_APPROVED',
@@ -579,7 +621,7 @@ export async function finalizeDispute(campaignId, adminUserId) {
         isFrozen: true,
         refundStatus: 'INITIATED',
         freezeReason: 'Governance dispute REJECTED by community majority. Refund initiated.',
-      });
+      }, { session: tx });
     } else {
       campaign.status = 'REJECTED';
       campaign.isFrozen = true;
@@ -588,62 +630,24 @@ export async function finalizeDispute(campaignId, adminUserId) {
       campaign.updatedAt = new Date();
     }
 
-    // Process refunds for all donors who contributed to this campaign
+    // Queue real refunds for the payment/blockchain integration; never fabricate transactions.
     const campaignDonations = await donationService.getDonationsForCampaign(campaignId);
-    const refundRecords = [];
-    let totalRefunded = 0;
-
-    for (const d of campaignDonations) {
-      const refundTxHash = '0x' + crypto.randomBytes(32).toString('hex');
-      const refundAmount = Number(d.amount || 0);
-      const refundEth = Number(d.amountEth || (refundAmount / 160000));
-
-      totalRefunded += refundAmount;
-
-      await donationService.markDonationRefunded(d._id, refundTxHash);
-
-      refundRecords.push({
-        _id: new mongoose.Types.ObjectId().toString(),
-        donorId: d.donorId?._id || d.donorId,
-        donorName: d.donorName || 'Verified Donor',
-        donorEmail: d.donorEmail,
-        donorWallet: d.walletAddress || '0x90F8bf6A479f320ead074411a4B0e7944Ea8c9C1',
-        amount: refundAmount,
-        amountEth: refundEth,
-        txHash: refundTxHash,
-        status: 'PROCESSED',
-        refundedAt: new Date(),
-      });
-
-      // Record on-chain refund transaction
-      try {
-        if (isDbConnected()) {
-          await Transaction.create({
-            donationId: d._id,
-            txHash: refundTxHash,
-            fromAddress: '0x5FbDB2315678afecb367f032d93F642f64180aa3', // BRIDGE Smart Contract
-            toAddress: d.walletAddress || '0x90F8bf6A479f320ead074411a4B0e7944Ea8c9C1',
-            amount: refundEth,
-            blockNumber: Math.floor(10850 + Math.random() * 200),
-            status: 'CONFIRMED',
-            gasUsed: 21000,
-            network: 'EVM Local (1337)',
-          });
-        }
-      } catch (_txErr) {
-        // continue
-      }
-    }
-
-    dispute.refunds = {
-      status: 'INITIATED',
-      totalRefundAmount: totalRefunded,
-      refundRecords,
-    };
-
-    refundSummary = dispute.refunds;
+    const refundRecords = campaignDonations.filter(d => ['CONFIRMED', 'ALLOCATED', 'COMPLETED'].includes(d.status)).map(d => ({
+      donorId: d.donorId?._id || d.donorId,
+      donorName: d.donorName || 'Donor',
+      donorEmail: d.donorEmail,
+      donorWallet: d.walletAddress,
+      amount: Number(d.amount || 0),
+      amountEth: Number(d.amountEth || 0),
+      status: 'PENDING',
+      refundedAt: null,
+    }));
+    const totalRefunded = refundRecords.reduce((sum, r) => sum + r.amount, 0);
+    dispute.refunds = { status: 'INITIATED', totalRefundAmount: totalRefunded, refundRecords };
+    refundSummary = { status: 'INITIATED', totalRefundAmount: totalRefunded, pendingCount: refundRecords.length };
 
     await logGovernanceAudit({
+      dbSession: tx,
       actorId: adminUserId,
       actorRole: 'ADMIN',
       action: 'DISPUTE_RESOLVED_REJECTED_REFUND_INITIATED',
@@ -659,7 +663,7 @@ export async function finalizeDispute(campaignId, adminUserId) {
   }
 
   if (isDbConnected()) {
-    await dispute.save();
+    await dispute.save({ session: tx });
   } else {
     dispute.updatedAt = new Date();
     inMemoryDisputes.set(campaignId.toString(), dispute);
@@ -671,8 +675,8 @@ export async function finalizeDispute(campaignId, adminUserId) {
     isApproved,
     message: isApproved
       ? `Governance dispute resolved as APPROVED (${approveWeight} vs ${rejectWeight} weight). Campaign is unfrozen and disbursements have resumed.`
-      : `Governance dispute resolved as REJECTED (${rejectWeight} vs ${approveWeight} weight). Fund release permanently halted. Automated refund process initiated for ${dispute.refunds.refundRecords.length} donors.`,
-    dispute,
+      : `Governance dispute resolved as REJECTED (${rejectWeight} vs ${approveWeight} weight). Fund release permanently halted. Refund review queued for ${dispute.refunds.refundRecords.length} donors.`,
+    dispute: safeDispute(dispute),
     campaign,
     refundSummary,
   };
@@ -681,21 +685,35 @@ export async function finalizeDispute(campaignId, adminUserId) {
 /**
  * 8. List all governance disputes
  */
-export async function getAllDisputes({ status } = {}) {
+export async function getAllDisputes({ status, actorRole } = {}) {
   if (isDbConnected()) {
     const filter = status ? { status } : {};
-    return await GovernanceDispute.find(filter)
+    const docs = await GovernanceDispute.find(filter)
       .populate('campaignId', 'title description requestedAmount approvedAmount collectedAmount status isFrozen')
-      .populate('beneficiaryId', 'name contactEmail')
+      .populate('beneficiaryId', 'name')
       .sort({ updatedAt: -1 });
+    return docs.map(doc => safeDispute(doc, actorRole === 'ADMIN'));
   } else {
     let list = Array.from(inMemoryDisputes.values());
     if (status) {
       list = list.filter((d) => d.status === status);
     }
-    return list;
+    return list.map(doc => safeDispute(doc, actorRole === 'ADMIN'));
   }
 }
+
+function safeDispute(doc, isAdmin = false) {
+  const data = doc.toObject ? doc.toObject() : structuredClone(doc);
+  if (data.voting) { data.voting.voteCount = data.voting.votes?.length || 0; delete data.voting.votes; }
+  if (!isAdmin) data.reports = (data.reports || []).map(r => ({ reason: r.reason, createdAt: r.createdAt }));
+  if (!isAdmin && data.refunds) data.refunds.refundRecords = (data.refunds.refundRecords || []).map(r => ({ amount: r.amount, status: r.status, txHash: r.txHash, refundedAt: r.refundedAt }));
+  if (data.evidence) delete data.evidence.submittedBy;
+  return data;
+}
+export function reportCampaign(args) { objectId(args.campaignId); return transaction(tx => reportCampaignInternal(args, tx)); }
+export function submitEvidence(id, evidence, userId, role) { objectId(id); return transaction(tx => submitEvidenceInternal(id, evidence, userId, role, tx)); }
+export function castVote(id, ballot) { objectId(id); return transaction(tx => castVoteInternal(id, ballot, tx)); }
+export function finalizeDispute(id, userId) { objectId(id); return transaction(tx => finalizeDisputeInternal(id, userId, tx)); }
 
 export const governanceService = {
   getGovernanceConfig,

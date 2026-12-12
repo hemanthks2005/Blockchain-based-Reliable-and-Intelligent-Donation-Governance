@@ -7,6 +7,7 @@ import blockchainRoutes from './blockchain.routes.js';
 import donationRoutes from './donation.routes.js';
 import adminRoutes from './admin.routes.js';
 import governanceRoutes from './governance.routes.js';
+import votingRoutes from './voting.routes.js';
 
 const router = Router();
 
@@ -18,6 +19,7 @@ router.use('/blockchain', blockchainRoutes);
 router.use('/donations', donationRoutes);
 router.use('/admin', adminRoutes);
 router.use('/governance', governanceRoutes);
+router.use('/voting', votingRoutes);
 
 // Meta index route
 router.get('/', (req, res) => {

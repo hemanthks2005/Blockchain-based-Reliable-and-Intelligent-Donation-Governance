@@ -31,17 +31,9 @@ export function AuthProvider({ children }) {
             setToken(storedToken);
           }
         } catch (_err) {
-          // Token expired or server unreachable: fallback to cached user or clear
           if (isMounted) {
-            const savedUser = localStorage.getItem('bridge_user');
-            if (savedUser) {
-              setCurrentUser(JSON.parse(savedUser));
-            } else {
-              setCurrentUser(null);
-              setToken(null);
-              localStorage.removeItem('bridge_token');
-              localStorage.removeItem('bridge_user');
-            }
+            setCurrentUser(null); setToken(null);
+            localStorage.removeItem('bridge_token'); localStorage.removeItem('bridge_user');
           }
         }
       }
@@ -106,39 +98,9 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('bridge_user');
   }, [token]);
 
-  // Quick-switch role helper for fast prototype walkthrough
-  const switchRole = useCallback((newRole) => {
-    if (!ROLES[newRole]) return;
-    const presets = {
-      DONOR: {
-        id: '67abc1234567890123456781',
-        name: 'Hemanth Donor',
-        email: 'donor@bridge.org',
-        role: ROLES.DONOR,
-        walletAddress: '0x71C95911E9A5D330f4D621457224213B443d348a',
-        status: 'ACTIVE',
-      },
-      BENEFICIARY: {
-        id: '67abc1234567890123456782',
-        name: 'ABC Foundation',
-        email: 'beneficiary@bridge.org',
-        role: ROLES.BENEFICIARY,
-        walletAddress: '0x2546BcD3c84621e976D8185a91A922aE77ECEc30',
-        status: 'ACTIVE',
-      },
-      ADMIN: {
-        id: '67abc1234567890123456783',
-        name: 'System Governance Admin',
-        email: 'admin@bridge.org',
-        role: ROLES.ADMIN,
-        walletAddress: '0xbDA5747bFD65F08deb54cb465eB87D40e51B197E',
-        status: 'ACTIVE',
-      },
-    };
-
-    const targetUser = presets[newRole];
-    setCurrentUser(targetUser);
-    setToken(`demo_token_${newRole.toLowerCase()}`);
+  // Role changes require authentication as the corresponding account.
+  const switchRole = useCallback(() => {
+    window.location.assign('/login');
   }, []);
 
   // Update profile handler

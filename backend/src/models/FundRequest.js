@@ -12,6 +12,8 @@ const fundRequestSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    image: { type: String, default: '' },
+    isDemo: { type: Boolean, default: false },
     title: {
       type: String,
       required: true,

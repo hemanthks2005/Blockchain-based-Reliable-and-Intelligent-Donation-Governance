@@ -25,3 +25,7 @@ export const config = {
   razorpayKeyId: process.env.RAZORPAY_KEY_ID || 'rzp_test_TpHSB9BBWmAuow',
   razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || 'hWjT9sws4mMe7EbQiouPBQNN',
 };
+
+if (config.nodeEnv === 'production' && (!process.env.JWT_SECRET || config.jwtSecret.length < 32 || /^bridge_/i.test(config.jwtSecret))) {
+  throw new Error('Production requires a private JWT_SECRET of at least 32 characters.');
+}
