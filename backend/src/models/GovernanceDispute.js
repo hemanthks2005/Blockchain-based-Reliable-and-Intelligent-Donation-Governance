@@ -78,6 +78,7 @@ const voteSchema = new mongoose.Schema(
 
 const refundItemSchema = new mongoose.Schema(
   {
+    donationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Donation' },
     donorId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

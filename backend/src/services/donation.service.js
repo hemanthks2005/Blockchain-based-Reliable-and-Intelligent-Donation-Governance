@@ -1,3 +1,4 @@
+import { GovernanceDispute } from '../models/GovernanceDispute.js';
 import mongoose from 'mongoose';
 import crypto from 'crypto';
 import { Donation } from '../models/Donation.js';
@@ -434,11 +435,33 @@ export const donationService = {
       const filter = { donorId: { $in: donorIds } };
       if (status) filter.status = status;
 
-      const total = await Donation.countDocuments(filter);
-      const items = await Donation.find(filter)
+      const [total, items] = await Promise.all([Donation.countDocuments(filter).maxTimeMS(10000), Donation.find(filter)
         .sort({ createdAt: -1 })
         .skip((pageNum - 1) * limitNum)
-        .limit(limitNum);
+        .limit(limitNum).lean().maxTimeMS(10000)]);
+
+      const disputes = await GovernanceDispute.find({ status: 'RESOLVED_REJECTED', 'refunds.refundRecords.donorId': { $in: donorIds } })
+        .select('campaignId refunds.refundRecords').lean().maxTimeMS(10000);
+      const refunds = new Map();
+      for (const dispute of disputes) {
+        const records = (dispute.refunds?.refundRecords || []).filter(r => String(r.donorId) === String(donorId));
+        // Legacy refund queues did not store donationId. Match amounts against the
+        // owner's complete campaign history so pagination never reuses a record.
+        const candidates = await Donation.find({ donorId: { $in: donorIds }, requestId: { $in: [String(dispute.campaignId), dispute.campaignId] },
+          status: { $in: ['CONFIRMED', 'ALLOCATED', 'COMPLETED', 'REFUNDED'] } }).select('_id amount').sort({ createdAt: 1, _id: 1 }).lean();
+        const used = new Set(records.filter(r => r.donationId).map(r => String(r.donationId)));
+        for (const record of records) {
+          let id = record.donationId && String(record.donationId);
+          if (!id) { const match = candidates.find(d => !used.has(String(d._id)) && Number(d.amount) === Number(record.amount)); id = match && String(match._id); }
+          if (!id) continue;
+          used.add(id);
+          refunds.set(id, { amount: Number(record.amount) || 0, status: record.status === 'PROCESSED' ? 'COMPLETED' : 'PENDING',
+            reference: record.txHash || null, refundedAt: record.status === 'PROCESSED' ? record.refundedAt : null });
+        }
+      }
+      for (const item of items) {
+        item.refund = refunds.get(String(item._id)) || (item.status === 'REFUNDED' ? { amount: item.amount, status: 'COMPLETED', reference: null, refundedAt: null } : null);
+      }
 
       return {
         donations: items,

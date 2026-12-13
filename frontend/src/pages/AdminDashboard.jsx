@@ -1,3 +1,5 @@
+import { donationReportStatus } from '../services/donation-report-status';
+import { AdminDonorReports } from '../components/admin/AdminDonorReports';
 import React, { useState, useEffect } from 'react';
 import './AdminDashboard.css';
 import { DashboardLayout } from '../components/layouts/DashboardLayout';
@@ -9,6 +11,16 @@ import adminService from '../services/admin.service';
 import donationService from '../services/donation.service';
 import { useAuth } from '../context/AuthContext';
 import { GovernanceDisputeCard } from '../components/common/GovernanceDisputeCard';
+
+const EMPTY_NEW_USER_FORM = {
+  name: '',
+  email: '',
+  password: '',
+  role: 'DONOR',
+  walletAddress: '',
+  phone: '',
+  status: 'ACTIVE',
+};
 
 const DEFAULT_PLATFORM_USERS = [
   {
@@ -129,6 +141,7 @@ export function AdminDashboard() {
     if (clean === 'users') return 'users';
     if (clean === 'logs' || clean === 'audit') return 'logs';
     if (clean === 'blockchain') return 'blockchain';
+    if (clean === 'donor-reports') return 'donor-reports';
     if (clean === 'reports') return 'reports';
     if (clean === 'profile') return 'profile';
     return 'dashboard';
@@ -137,6 +150,8 @@ export function AdminDashboard() {
   const [activeTab, setActiveTab] = useState(getTabFromHash(location.hash));
   const [requests, setRequests] = useState([]);
   const [requestFilter, setRequestFilter] = useState('ALL');
+  const [requestSearch, setRequestSearch] = useState('');
+  const [beneficiarySearch, setBeneficiarySearch] = useState('');
   const [beneficiaries, setBeneficiaries] = useState([]);
   const [donations, setDonations] = useState([]);
   const [blockchainRecords, setBlockchainRecords] = useState(null);
@@ -155,15 +170,7 @@ export function AdminDashboard() {
 
   // Add User Modal State
   const [isAddUserOpen, setIsAddUserOpen] = useState(false);
-  const [newUserForm, setNewUserForm] = useState({
-    name: '',
-    email: '',
-    password: '',
-    role: 'DONOR',
-    walletAddress: '',
-    phone: '',
-    status: 'ACTIVE',
-  });
+  const [newUserForm, setNewUserForm] = useState({ ...EMPTY_NEW_USER_FORM });
   const [creatingUser, setCreatingUser] = useState(false);
   const [createUserError, setCreateUserError] = useState('');
 
@@ -223,15 +230,7 @@ export function AdminDashboard() {
       setUserActionSuccess(`Successfully created user "${created.name}" (${created.role})!`);
       setTimeout(() => setUserActionSuccess(''), 4500);
       setIsAddUserOpen(false);
-      setNewUserForm({
-        name: '',
-        email: '',
-        password: '',
-        role: 'DONOR',
-        walletAddress: '',
-        phone: '',
-        status: 'ACTIVE',
-      });
+      setNewUserForm({ ...EMPTY_NEW_USER_FORM });
     } catch (err) {
       setCreateUserError(err.message || 'Failed to create user. Please check the values.');
     } finally {
@@ -259,6 +258,7 @@ export function AdminDashboard() {
   const [configSaving, setConfigSaving] = useState(false);
   const [configMessage, setConfigMessage] = useState('');
   const [disputes, setDisputes] = useState([]);
+  const [reportStatusAvailable, setReportStatusAvailable] = useState(false);
   const [finalizingCampaignId, setFinalizingCampaignId] = useState(null);
   const [expandedDisputeId, setExpandedDisputeId] = useState(null);
   const [viewingRequest, setViewingRequest] = useState(null);
@@ -293,6 +293,8 @@ export function AdminDashboard() {
   useEffect(() => {
     const tab = getTabFromHash(location.hash);
     setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    document.querySelector('.dashboard-main')?.scrollTo({ top: 0, behavior: 'auto' });
     if (tab === 'users') {
       loadUsers();
     }
@@ -408,7 +410,7 @@ export function AdminDashboard() {
         adminService.getBlockchainRecords({ limit: 10 }).catch(() => null),
         adminService.getAuditLogs({ limit: 15 }).catch(() => []),
         govService.fetchGovernanceConfig().catch(() => ({ reportThreshold: 2 })),
-        govService.fetchAllDisputes().catch(() => []),
+        govService.fetchAllDisputes().catch(() => null),
       ]);
 
       if (dashStats) setStats(dashStats);
@@ -424,6 +426,7 @@ export function AdminDashboard() {
         setGovernanceConfig(govConfig);
         setThresholdInput(govConfig.reportThreshold || 2);
       }
+      setReportStatusAvailable(Array.isArray(disputeList));
       if (disputeList) {
         setDisputes(Array.isArray(disputeList) ? disputeList : []);
       }
@@ -491,6 +494,8 @@ export function AdminDashboard() {
       setConfigSaving(true);
       const updated = await govService.updateGovernanceConfig(val);
       setGovernanceConfig(updated);
+      setThresholdInput(updated.reportThreshold);
+      await loadData();
       setConfigMessage(`✅ Report freeze threshold successfully updated to ${val} reports!`);
       setTimeout(() => setConfigMessage(''), 4500);
     } catch (err) {
@@ -513,7 +518,8 @@ export function AdminDashboard() {
       const res = await govService.finalizeGovernanceDispute(campaignId);
       setFeedback(res.message || 'Governance dispute finalized successfully.');
       setTimeout(() => setFeedback(null), 5000);
-      loadData();
+      setExpandedDisputeId(null);
+      await loadData();
     } catch (err) {
       alert(err.message || 'Failed to finalize dispute');
     } finally {
@@ -578,9 +584,13 @@ export function AdminDashboard() {
   const visibleReleaseItems = filteredReleaseItems.slice((currentReleasePage - 1) * RELEASE_PAGE_SIZE, currentReleasePage * RELEASE_PAGE_SIZE);
 
   const pendingRequestsCount = requests.filter((r) => r.status === 'PENDING').length;
-  const visibleRequests = requestFilter === 'ALL'
-    ? requests
-    : requests.filter((request) => request.status === requestFilter);
+  const visibleRequests = requests.filter(request =>
+    (requestFilter === 'ALL' || request.status === requestFilter) &&
+    `${request.title || ''} ${request.beneficiaryName || ''}`.toLowerCase().includes(requestSearch.trim().toLowerCase())
+  );
+  const visibleBeneficiaries = beneficiaries.filter(beneficiary =>
+    `${beneficiary.name || beneficiary.organizationName || ''} ${beneficiary.contactEmail || beneficiary.email || ''}`.toLowerCase().includes(beneficiarySearch.trim().toLowerCase())
+  );
   const pendingBeneficiariesCount = beneficiaries.filter(
     (b) => b.verificationStatus === 'PENDING_VERIFICATION' || b.verificationStatus === 'PENDING'
   ).length;
@@ -602,8 +612,27 @@ export function AdminDashboard() {
     return true;
   });
 
+  const pageHeadings = {
+    dashboard: ['Platform overview', 'Keep every contribution accountable. Review requests and monitor platform activity.'],
+    verify: ['Beneficiary verification', 'Review organizations and manage their verification status.'],
+    approve: ['Campaign approvals', 'Review funding requests and oversee approved initiatives.'],
+    release: ['Fund release & governance', 'Review campaign readiness, disputes, and fund releases.'],
+    donations: ['Donation records', 'Track contributions, payment status, and transaction details.'],
+    users: ['User management', 'Manage donors, beneficiaries, and administrator accounts.'],
+    logs: ['Transaction logs', 'Review platform events and their audit details.'],
+    blockchain: ['Blockchain records', 'Inspect recorded transactions and on-chain references.'],
+    reports: ['Reports & analytics', 'Explore platform activity and export reports.'],
+  };
+  const pageHeading = pageHeadings[activeTab];
   return (
-    <DashboardLayout activeTab={activeTab}>
+    <DashboardLayout activeTab={activeTab} showWelcome={false}>
+      <div className="admin-workspace">
+      {pageHeading && <header className="admin-page-heading">
+        <div><span className="admin-eyebrow">ADMINISTRATION / {activeTab === 'dashboard' ? 'OVERVIEW' : 'WORKSPACE'}</span>
+          <h1>{pageHeading[0]}</h1><p>{pageHeading[1]}</p>
+        </div>
+        <button className="btn-secondary admin-refresh" onClick={loadData} disabled={loading}>{loading ? 'Refreshing…' : '↻ Refresh data'}</button>
+      </header>}
       
       {activeTab === 'profile' ? (
         /* ============================================================== */
@@ -700,7 +729,7 @@ export function AdminDashboard() {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
               gap: '24px',
               alignItems: 'start',
             }}
@@ -772,7 +801,7 @@ export function AdminDashboard() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.84rem' }}>
                   <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>Total Processed Volume:</span>
                   <span style={{ fontWeight: 700, color: 'var(--primary-green)' }}>
-                    ₹ {(stats?.totalAmountCollectedInr || 48000).toLocaleString('en-IN')}
+                    ₹ {(stats?.totalAmountCollectedInr ?? 0).toLocaleString('en-IN')}
                   </span>
                 </div>
 
@@ -1031,32 +1060,6 @@ export function AdminDashboard() {
       ) : (
         <>
       
-      {/* Top Controls & Live Refresh Bar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-            Protocol Multi-Sig Status: <strong style={{ color: 'var(--primary-green)' }}>● Online & Synchronized</strong>
-          </span>
-        </div>
-        <button
-          onClick={loadData}
-          className="btn-secondary"
-          disabled={loading}
-          style={{
-            padding: '6px 14px',
-            fontSize: '0.82rem',
-            fontWeight: 600,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            borderRadius: 'var(--radius-sm)',
-            cursor: loading ? 'wait' : 'pointer',
-          }}
-        >
-          <span>{loading ? '⏳' : '↻'}</span> {loading ? 'Syncing...' : 'Refresh Live Data'}
-        </button>
-      </div>
-
       {/* Alert Banner */}
       {feedback && (
         <div
@@ -1076,7 +1079,7 @@ export function AdminDashboard() {
       )}
 
       {/* 4 Stat Cards */}
-      <div
+      {activeTab === 'dashboard' && <div className="admin-summary-grid"
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
@@ -1085,7 +1088,7 @@ export function AdminDashboard() {
         }}
       >
         {/* Registered Beneficiaries (Purple Tint) */}
-        <div className="stat-card-purple">
+        <div className="stat-card-purple admin-summary-card">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
             <span style={{ fontSize: '1.4rem' }}>👥</span>
             <span style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-dark)' }}>
@@ -1098,7 +1101,7 @@ export function AdminDashboard() {
         </div>
 
         {/* Total Campaigns/Requests (Blue Tint) */}
-        <div className="stat-card-blue">
+        <div className="stat-card-blue admin-summary-card">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
             <span style={{ fontSize: '1.4rem' }}>📁</span>
             <span style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-dark)' }}>
@@ -1111,7 +1114,7 @@ export function AdminDashboard() {
         </div>
 
         {/* Pending Approvals (Rose Tint) */}
-        <div className="stat-card-rose">
+        <div className="stat-card-rose admin-summary-card">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
             <span style={{ fontSize: '1.4rem' }}>⏳</span>
             <span style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-dark)' }}>
@@ -1124,12 +1127,12 @@ export function AdminDashboard() {
         </div>
 
         {/* Total Donations (Green Tint) */}
-        <div className="stat-card-green">
+        <div className="stat-card-green admin-summary-card">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
             <span style={{ fontSize: '1.4rem' }}>💵</span>
             <div>
               <span style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-dark)' }}>
-                ₹ {(stats?.totalAmountCollectedInr || 48000).toLocaleString('en-IN')}
+                ₹ {(stats?.totalAmountCollectedInr ?? 0).toLocaleString('en-IN')}
               </span>
             </div>
           </div>
@@ -1137,254 +1140,29 @@ export function AdminDashboard() {
             Total Verified Donations
           </div>
         </div>
-      </div>
+      </div>}
 
-      {/* Admin Sub-Navigation Tabs (Sprint 6) */}
-      {/* Admin Sub-Navigation Tabs */}
-      <div
-        style={{
-          display: 'flex',
-          gap: '8px',
-          borderBottom: '1px solid var(--border-light)',
-          paddingBottom: '12px',
-          marginBottom: '28px',
-          overflowX: 'auto',
-          flexWrap: 'wrap',
-        }}
-      >
-        <button
-          onClick={() => { setActiveTab('dashboard'); navigate('/admin'); }}
-          style={{
-            padding: '8px 16px',
-            borderRadius: 'var(--radius-sm)',
-            border: 'none',
-            backgroundColor: (activeTab === 'dashboard' || activeTab === 'governance') ? 'var(--primary-green)' : 'transparent',
-            color: (activeTab === 'dashboard' || activeTab === 'governance') ? '#ffffff' : 'var(--text-muted)',
-            fontWeight: 600,
-            fontSize: '0.88rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <span>📊</span> Overview
-        </button>
+      {activeTab === 'dashboard' && <div className="admin-review-shortcuts" aria-label="Review queues">
+        <Link to="/admin#verify"><span className="admin-queue-icon" aria-hidden="true">✓</span><div><strong>Verify beneficiaries</strong><span>{pendingBeneficiariesCount} awaiting review</span></div><span aria-hidden="true">→</span></Link>
+        <Link to="/admin#approve"><span className="admin-queue-icon" aria-hidden="true">▤</span><div><strong>Review campaigns</strong><span>{pendingRequestsCount} pending approval</span></div><span aria-hidden="true">→</span></Link>
+        <Link to="/admin#release"><span className="admin-queue-icon" aria-hidden="true">↗</span><div><strong>Manage fund releases</strong><span>Readiness & governance</span></div><span aria-hidden="true">→</span></Link>
+      </div>}
 
-        <button
-          onClick={() => { setActiveTab('verify'); navigate('/admin#verify'); }}
-          style={{
-            padding: '8px 16px',
-            borderRadius: 'var(--radius-sm)',
-            border: 'none',
-            backgroundColor: activeTab === 'verify' ? 'var(--primary-green)' : 'transparent',
-            color: activeTab === 'verify' ? '#ffffff' : 'var(--text-muted)',
-            fontWeight: 600,
-            fontSize: '0.88rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <span>🛡️</span> Verify Beneficiaries
-          {pendingBeneficiariesCount > 0 && (
-            <span
-              style={{
-                backgroundColor: activeTab === 'verify' ? '#ffffff' : 'var(--danger-red)',
-                color: activeTab === 'verify' ? 'var(--primary-green)' : '#ffffff',
-                padding: '1px 6px',
-                borderRadius: '10px',
-                fontSize: '0.72rem',
-                fontWeight: 700,
-              }}
-            >
-              {pendingBeneficiariesCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          onClick={() => { setActiveTab('approve'); navigate('/admin#approve'); }}
-          style={{
-            padding: '8px 16px',
-            borderRadius: 'var(--radius-sm)',
-            border: 'none',
-            backgroundColor: activeTab === 'approve' ? 'var(--primary-green)' : 'transparent',
-            color: activeTab === 'approve' ? '#ffffff' : 'var(--text-muted)',
-            fontWeight: 600,
-            fontSize: '0.88rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <span>📋</span> Approve Campaigns
-          {pendingRequestsCount > 0 && (
-            <span
-              style={{
-                backgroundColor: activeTab === 'approve' ? '#ffffff' : 'var(--danger-red)',
-                color: activeTab === 'approve' ? 'var(--primary-green)' : '#ffffff',
-                padding: '1px 6px',
-                borderRadius: '10px',
-                fontSize: '0.72rem',
-                fontWeight: 700,
-              }}
-            >
-              {pendingRequestsCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          onClick={() => { setActiveTab('release'); navigate('/admin#release'); }}
-          style={{
-            padding: '8px 16px',
-            borderRadius: 'var(--radius-sm)',
-            border: 'none',
-            backgroundColor: activeTab === 'release' ? 'var(--primary-green)' : 'transparent',
-            color: activeTab === 'release' ? '#ffffff' : 'var(--text-muted)',
-            fontWeight: 600,
-            fontSize: '0.88rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <span>💸</span> Fund Release
-        </button>
-
-        <button
-          onClick={() => { setActiveTab('donations'); navigate('/admin#donations'); }}
-          style={{
-            padding: '8px 16px',
-            borderRadius: 'var(--radius-sm)',
-            border: 'none',
-            backgroundColor: activeTab === 'donations' ? 'var(--primary-green)' : 'transparent',
-            color: activeTab === 'donations' ? '#ffffff' : 'var(--text-muted)',
-            fontWeight: 600,
-            fontSize: '0.88rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <span>💰</span> Donations
-          <span
-            style={{
-              backgroundColor: activeTab === 'donations' ? 'rgba(255,255,255,0.2)' : 'var(--bg-subtle)',
-              padding: '1px 6px',
-              borderRadius: '10px',
-              fontSize: '0.72rem',
-            }}
-          >
-            {donations.length}
-          </span>
-        </button>
-
-        <button
-          onClick={() => { setActiveTab('users'); navigate('/admin#users'); }}
-          style={{
-            padding: '8px 16px',
-            borderRadius: 'var(--radius-sm)',
-            border: 'none',
-            backgroundColor: activeTab === 'users' ? 'var(--primary-green)' : 'transparent',
-            color: activeTab === 'users' ? '#ffffff' : 'var(--text-muted)',
-            fontWeight: 600,
-            fontSize: '0.88rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <span>👥</span> Users
-          <span
-            style={{
-              backgroundColor: activeTab === 'users' ? 'rgba(255,255,255,0.2)' : 'var(--bg-subtle)',
-              padding: '1px 6px',
-              borderRadius: '10px',
-              fontSize: '0.72rem',
-            }}
-          >
-            {usersList.length || 7}
-          </span>
-        </button>
-
-        <button
-          onClick={() => { setActiveTab('logs'); navigate('/admin#logs'); }}
-          style={{
-            padding: '8px 16px',
-            borderRadius: 'var(--radius-sm)',
-            border: 'none',
-            backgroundColor: (activeTab === 'logs' || activeTab === 'audit') ? 'var(--primary-green)' : 'transparent',
-            color: (activeTab === 'logs' || activeTab === 'audit') ? '#ffffff' : 'var(--text-muted)',
-            fontWeight: 600,
-            fontSize: '0.88rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <span>📜</span> Transaction Logs
-        </button>
-
-        <button
-          onClick={() => { setActiveTab('blockchain'); navigate('/admin#blockchain'); }}
-          style={{
-            padding: '8px 16px',
-            borderRadius: 'var(--radius-sm)',
-            border: 'none',
-            backgroundColor: activeTab === 'blockchain' ? 'var(--primary-green)' : 'transparent',
-            color: activeTab === 'blockchain' ? '#ffffff' : 'var(--text-muted)',
-            fontWeight: 600,
-            fontSize: '0.88rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <span>⛓️</span> Blockchain Records
-        </button>
-
-        <button
-          onClick={() => { setActiveTab('reports'); navigate('/admin#reports'); }}
-          style={{
-            padding: '8px 16px',
-            borderRadius: 'var(--radius-sm)',
-            border: 'none',
-            backgroundColor: activeTab === 'reports' ? 'var(--primary-green)' : 'transparent',
-            color: activeTab === 'reports' ? '#ffffff' : 'var(--text-muted)',
-            fontWeight: 600,
-            fontSize: '0.88rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <span>📈</span> Reports & Analytics
-        </button>
-      </div>
-
+      {activeTab === 'donor-reports' && <AdminDonorReports />}
       {/* SECTION 1: Beneficiary Verification Queue */}
       {(activeTab === 'dashboard' || activeTab === 'governance' || activeTab === 'verify') && (
         <div style={{ marginBottom: '36px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
               <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-dark)' }}>
-                Beneficiary Organization Verifications
+                Organization verification
               </h2>
               <span className="badge-pending">{pendingBeneficiariesCount} Awaiting Review</span>
             </div>
 
+            <div className="admin-search-row"><label><span>Search organizations</span><input type="search" placeholder="Organization name or contact email…" value={beneficiarySearch} onChange={event => setBeneficiarySearch(event.target.value)} /></label><span aria-live="polite">{visibleBeneficiaries.length} organizations</span></div>
             <div className="bridge-card" style={{ overflow: 'hidden' }}>
               <div className="table-responsive">
-                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '600px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, requestSearch, beneficiarySearch, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '600px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)' }}>
                       <th style={{ padding: '14px 20px', fontWeight: 600, color: 'var(--text-muted)' }}>Organization</th>
@@ -1395,7 +1173,8 @@ export function AdminDashboard() {
                     </tr>
                   </thead>
                   <tbody>
-                    {beneficiaries.map((b, idx) => (
+                    {visibleBeneficiaries.length === 0 && <tr><td colSpan="5" className="admin-empty" role="status">{loading ? 'Loading beneficiaries…' : beneficiarySearch ? 'No organizations match your search.' : 'No beneficiary organizations to review.'}</td></tr>}
+                    {visibleBeneficiaries.map((b, idx) => (
                       <tr
                         key={b._id || b.id || idx}
                         style={{
@@ -1463,13 +1242,13 @@ export function AdminDashboard() {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '14px', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-dark)' }}>
-              Campaign Requests & Approved Campaigns
+              Campaign requests
             </h2>
               <span className="badge-pending">{pendingRequestsCount} Pending</span>
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
               {['ALL', 'PENDING', 'APPROVED', 'REJECTED'].map((status) => (
-                <button key={status} type="button" onClick={() => setRequestFilter(status)} className="btn-secondary"
+                <button key={status} type="button" onClick={() => setRequestFilter(status)} aria-pressed={requestFilter === status} className="btn-secondary"
                   style={{ padding: '6px 10px', fontSize: '0.76rem', fontWeight: 700, borderColor: requestFilter === status ? 'var(--primary-green)' : 'var(--border-light)', color: requestFilter === status ? 'var(--primary-green)' : 'var(--text-muted)' }}>
                   {status === 'ALL' ? `All (${requests.length})` : `${status} (${requests.filter((r) => r.status === status).length})`}
                 </button>
@@ -1477,9 +1256,10 @@ export function AdminDashboard() {
             </div>
           </div>
 
+            <div className="admin-search-row"><label><span>Search campaigns</span><input type="search" placeholder="Campaign or beneficiary name…" value={requestSearch} onChange={event => setRequestSearch(event.target.value)} /></label><span aria-live="polite">{visibleRequests.length} requests</span></div>
             <div className="bridge-card" style={{ overflow: 'hidden' }}>
               <div className="table-responsive">
-                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '600px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, requestSearch, beneficiarySearch, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '600px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)' }}>
                       <th style={{ padding: '14px 20px', fontWeight: 600, color: 'var(--text-muted)' }}>Title</th>
@@ -1494,7 +1274,7 @@ export function AdminDashboard() {
                       <tr>
                         <td colSpan="5" style={{ padding: '36px', textAlign: 'center', color: 'var(--text-muted)' }}>
                           <span style={{ fontSize: '1.5rem', display: 'block', marginBottom: '8px' }}>📋</span>
-                          No campaign funding requests found. When a beneficiary creates a funding request, it will appear here immediately for governance review and approval.
+                          {loading ? 'Loading campaign requests…' : requestSearch || requestFilter !== 'ALL' ? 'No campaigns match this search and status. Try another name or filter.' : 'New funding requests will appear here for review.'}
                         </td>
                       </tr>
                     ) : (
@@ -1611,7 +1391,7 @@ export function AdminDashboard() {
 
           <div className="bridge-card" style={{ overflow: 'hidden' }}>
             <div className="table-responsive">
-              <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+              <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, requestSearch, beneficiarySearch, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                     <th style={{ padding: '14px 16px', fontWeight: 600 }}>Date</th>
@@ -1821,7 +1601,7 @@ export function AdminDashboard() {
                 </p>
               </div>
               <span className="badge-pending" style={{ fontSize: '0.78rem' }}>
-                {disputes.length} Registered Disputes
+                {disputes.length} Campaign Reviews
               </span>
             </div>
 
@@ -1890,7 +1670,7 @@ export function AdminDashboard() {
             {/* Disputes Oversight Table */}
             <div className="bridge-card" style={{ overflow: 'hidden' }}>
               <div className="table-responsive">
-                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '750px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, requestSearch, beneficiarySearch, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '750px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)' }}>
                       <th style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-muted)' }}>Initiative</th>
@@ -1915,7 +1695,7 @@ export function AdminDashboard() {
                           ? disp.campaignId?._id || disp.campaignId?.id
                           : disp.campaignId;
                         const totalWeight = (disp.voting?.approveWeight || 0) + (disp.voting?.rejectWeight || 0);
-                        const appPct = totalWeight > 0 ? Math.round(((disp.voting?.approveWeight || 0) / totalWeight) * 100) : 0;
+                        const appPct = totalWeight > 0 ? ((disp.voting?.approveWeight || 0) / totalWeight) * 100 : 0;
                         const isExpanded = expandedDisputeId === campaignId;
 
                         return (
@@ -1957,7 +1737,7 @@ export function AdminDashboard() {
                                   }
                                   style={{ padding: '3px 8px', fontSize: '0.72rem', borderRadius: '12px' }}
                                 >
-                                  {disp.status}
+                                  {disp.status === 'RESOLVED_APPROVED' ? 'Finalized · Ready for fund release' : disp.status === 'RESOLVED_REJECTED' ? 'Finalized · Refund pending' : disp.status === 'ACTIVE_CAMPAIGN' ? (totalWeight ? 'Awaiting finalization' : 'Awaiting donor votes') : disp.status.replaceAll('_', ' ')}
                                 </span>
                               </td>
                               <td style={{ padding: '14px 16px' }}>
@@ -1974,10 +1754,10 @@ export function AdminDashboard() {
                               <td style={{ padding: '14px 16px', minWidth: '150px' }}>
                                 <div style={{ fontSize: '0.74rem', display: 'flex', justifyContent: 'space-between', marginBottom: '3px' }}>
                                   <span style={{ color: 'var(--primary-green)', fontWeight: 600 }}>
-                                    Genuine: {(disp.voting?.approveWeight || 0).toLocaleString('en-IN')}
+                                    Genuine: {(disp.voting?.approveWeight || 0).toLocaleString('en-IN')} ({appPct.toFixed(1)}%)
                                   </span>
                                   <span style={{ color: '#b91c1c', fontWeight: 600 }}>
-                                    Fraud: {(disp.voting?.rejectWeight || 0).toLocaleString('en-IN')}
+                                    Fraud: {(disp.voting?.rejectWeight || 0).toLocaleString('en-IN')} ({(totalWeight ? 100 - appPct : 0).toFixed(1)}%)
                                   </span>
                                 </div>
                                 <div style={{ height: '6px', borderRadius: '3px', backgroundColor: '#fee2e2', overflow: 'hidden' }}>
@@ -1990,6 +1770,9 @@ export function AdminDashboard() {
                                     }}
                                   />
                                 </div>
+                                <small style={{ display: 'block', marginTop: 6, color: 'var(--text-muted)' }}>
+                                  {disp.voting?.lastVoteAt ? `Last vote: ${new Date(disp.voting.lastVoteAt).toLocaleString('en-IN')}` : 'No votes submitted yet'}
+                                </small>
                               </td>
                               <td style={{ padding: '14px 16px', textAlign: 'right' }}>
                                 <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
@@ -2020,6 +1803,7 @@ export function AdminDashboard() {
                               <tr style={{ backgroundColor: '#f8fafc' }}>
                                 <td colSpan="7" style={{ padding: '16px 20px' }}>
                                   <GovernanceDisputeCard
+                                    key={`${campaignId}-${governanceConfig.reportThreshold}`}
                                     campaignId={campaignId}
                                     initialDispute={disp}
                                     onFinalized={() => {
@@ -2078,7 +1862,7 @@ export function AdminDashboard() {
 
           <div className="bridge-card" style={{ overflow: 'hidden' }}>
             <div className="table-responsive">
-              <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+              <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, requestSearch, beneficiarySearch, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                     <th style={{ padding: '14px 16px', fontWeight: 600 }}>Date</th>
@@ -2204,6 +1988,7 @@ export function AdminDashboard() {
             <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', flex: 1 }}>
                 <input
+                  aria-label="Search users"
                   type="text"
                   placeholder="Search user by name, email, or wallet..."
                   value={userSearchQuery}
@@ -2213,11 +1998,12 @@ export function AdminDashboard() {
                     borderRadius: 'var(--radius-sm)',
                     border: '1px solid var(--border-light)',
                     fontSize: '0.88rem',
-                    minWidth: '260px',
+                    minWidth: 'min(100%, 260px)',
                     flex: 1,
                   }}
                 />
                 <select
+                  aria-label="Filter users by role"
                   value={userRoleFilter}
                   onChange={(e) => setUserRoleFilter(e.target.value)}
                   style={{
@@ -2234,6 +2020,7 @@ export function AdminDashboard() {
                   <option value="ADMIN">Administrators</option>
                 </select>
                 <select
+                  aria-label="Filter users by status"
                   value={userStatusFilter}
                   onChange={(e) => setUserStatusFilter(e.target.value)}
                   style={{
@@ -2254,6 +2041,7 @@ export function AdminDashboard() {
                 <button
                   onClick={() => {
                     setCreateUserError('');
+                    setNewUserForm({ ...EMPTY_NEW_USER_FORM });
                     setIsAddUserOpen(true);
                   }}
                   className="btn-primary"
@@ -2282,7 +2070,7 @@ export function AdminDashboard() {
           {/* Users Table */}
           <div className="bridge-card" style={{ overflow: 'hidden' }}>
             <div className="table-responsive">
-              <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '750px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+              <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, requestSearch, beneficiarySearch, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '750px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                     <th style={{ padding: '14px 18px', fontWeight: 600 }}>User / Name</th>
@@ -2450,7 +2238,7 @@ export function AdminDashboard() {
           {/* On-Chain Records Table */}
           <div className="bridge-card" style={{ overflow: 'hidden' }}>
             <div className="table-responsive">
-              <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+              <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, requestSearch, beneficiarySearch, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                     <th style={{ padding: '14px 16px', fontWeight: 600 }}>Donation ID</th>
@@ -2530,7 +2318,7 @@ export function AdminDashboard() {
 
           <div className="bridge-card" style={{ overflow: 'hidden' }}>
             <div className="table-responsive">
-              <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+              <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, requestSearch, beneficiarySearch, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                     <th style={{ padding: '14px 16px', fontWeight: 600 }}>Timestamp</th>
@@ -2669,7 +2457,8 @@ export function AdminDashboard() {
             {/* Donation Report Table */}
             {reportType === 'donations' && (
               <div className="table-responsive">
-                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Payment status and donor reports are separate. Reports apply to a donor and campaign, so repeat donations share the same report. <Link to="/admin#donor-reports">View full donor reports →</Link></p>
+                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, requestSearch, beneficiarySearch, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                       <th style={{ padding: '10px 12px', fontWeight: 600 }}>Date</th>
@@ -2677,11 +2466,15 @@ export function AdminDashboard() {
                       <th style={{ padding: '10px 12px', fontWeight: 600 }}>Campaign</th>
                       <th style={{ padding: '10px 12px', fontWeight: 600 }}>Amount (INR)</th>
                       <th style={{ padding: '10px 12px', fontWeight: 600 }}>Payment Method</th>
-                      <th style={{ padding: '10px 12px', fontWeight: 600 }}>Status</th>
+                      <th style={{ padding: '10px 12px', fontWeight: 600 }}>Payment status</th>
+                      <th style={{ padding: '10px 12px', fontWeight: 600 }}>Donor report</th>
+                      <th style={{ padding: '10px 12px', fontWeight: 600 }}>Campaign review</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {donations.map((d, i) => (
+                    {donations.map((d, i) => {
+                      const report = donationReportStatus(d, reportStatusAvailable ? disputes : null);
+                      return (
                       <tr key={i} style={{ borderBottom: '1px solid var(--border-light)' }}>
                         <td style={{ padding: '10px 12px' }}>{new Date(d.createdAt || Date.now()).toLocaleDateString()}</td>
                         <td style={{ padding: '10px 12px', fontWeight: 600 }}>{d.donorName || 'Anonymous'}</td>
@@ -2689,8 +2482,10 @@ export function AdminDashboard() {
                         <td style={{ padding: '10px 12px', fontWeight: 700 }}>₹{Number(d.amount || 0).toLocaleString('en-IN')}</td>
                         <td style={{ padding: '10px 12px', color: 'var(--accent-blue)', fontWeight: 600 }}>{d.paymentMethod || 'Razorpay / Gateway'}</td>
                         <td style={{ padding: '10px 12px' }}><span className="badge-approved" style={{ fontSize: '0.72rem' }}>{d.status}</span></td>
+                        <td style={{ padding: '10px 12px', minWidth: 190 }}><strong>{report.label}</strong>{report.reason && <><p>{report.reason}</p><details><summary>Read report</summary><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{report.details || 'No description provided.'}</p>{report.reportedAt && <small>Submitted {new Date(report.reportedAt).toLocaleString('en-IN')}</small>}</details></>}</td>
+                        <td style={{ padding: '10px 12px', minWidth: 170 }}>{report.review}</td>
                       </tr>
-                    ))}
+                    ); })}
                   </tbody>
                 </PaginatedTable>
               </div>
@@ -2699,7 +2494,7 @@ export function AdminDashboard() {
             {/* Beneficiary Report Table */}
             {reportType === 'beneficiaries' && (
               <div className="table-responsive">
-                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, requestSearch, beneficiarySearch, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                       <th style={{ padding: '10px 12px', fontWeight: 600 }}>Organization Name</th>
@@ -2729,7 +2524,7 @@ export function AdminDashboard() {
             {/* Transaction Report Table */}
             {reportType === 'transactions' && (
               <div className="table-responsive">
-                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, requestSearch, beneficiarySearch, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                       <th style={{ padding: '10px 12px', fontWeight: 600 }}>Tx Hash / ID</th>
@@ -2759,7 +2554,7 @@ export function AdminDashboard() {
             {/* Audit Trail Report Table */}
             {reportType === 'audit' && (
               <div className="table-responsive">
-                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                <PaginatedTable resetKey={JSON.stringify([activeTab, requestFilter, requestSearch, beneficiarySearch, donationFilter, userRoleFilter, userStatusFilter, userSearchQuery, reportType])} style={{ width: '100%', minWidth: '650px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                       <th style={{ padding: '10px 12px', fontWeight: 600 }}>Timestamp</th>
@@ -2993,7 +2788,7 @@ export function AdminDashboard() {
               </div>
             )}
 
-            <form onSubmit={handleCreateUser}>
+            <form onSubmit={handleCreateUser} autoComplete="off">
               <div style={{ marginBottom: '14px' }}>
                 <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-dark)', marginBottom: '6px' }}>
                   Full Name <span style={{ color: '#ef4444' }}>*</span>
@@ -3001,6 +2796,8 @@ export function AdminDashboard() {
                 <input
                   type="text"
                   placeholder="e.g. Ramesh Kumar"
+                  name="new-user-name"
+                  autoComplete="off"
                   value={newUserForm.name}
                   onChange={(e) => setNewUserForm({ ...newUserForm, name: e.target.value })}
                   required
@@ -3022,6 +2819,8 @@ export function AdminDashboard() {
                 <input
                   type="email"
                   placeholder="user@example.com"
+                  name="new-user-email"
+                  autoComplete="off"
                   value={newUserForm.email}
                   onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })}
                   required
@@ -3043,6 +2842,8 @@ export function AdminDashboard() {
                 <input
                   type="password"
                   placeholder="Initial secure password"
+                  name="new-user-password"
+                  autoComplete="new-password"
                   value={newUserForm.password}
                   onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })}
                   required
@@ -3171,6 +2972,7 @@ export function AdminDashboard() {
         </div>
       )}
 
+      </div>
     </DashboardLayout>
   );
 }

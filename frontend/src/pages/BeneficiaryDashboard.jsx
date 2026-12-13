@@ -1,4 +1,6 @@
+import './BeneficiaryDashboard.css';
 import React, { useState, useEffect, useRef } from 'react';
+import { PaginatedTable } from '../components/common/PaginatedTable';
 import { DashboardLayout } from '../components/layouts/DashboardLayout';
 import { Link, useLocation } from 'react-router-dom';
 import * as govService from '../services/governance.service';
@@ -7,6 +9,8 @@ import { EvidenceSubmissionModal } from '../components/common/EvidenceSubmission
 
 export function BeneficiaryDashboard() {
   const location = useLocation();
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [profile, setProfile] = useState(null);
   const [requests, setRequests] = useState([]);
   const requestMutationVersion = useRef(0);
@@ -27,13 +31,13 @@ export function BeneficiaryDashboard() {
   const getCampaignImage = (title = '', desc = '') => {
     const text = `${title} ${desc}`.toLowerCase();
     if (text.includes('water') || text.includes('scarcity') || text.includes('well') || text.includes('flood') || text.includes('clean water')) {
-      return '/images/campaign_water.jpg';
+      return '/images/campaign_clean_water.jpg';
     }
     if (text.includes('edu') || text.includes('school') || text.includes('child') || text.includes('learn') || text.includes('stem')) {
       return '/images/campaign_education.jpg';
     }
     if (text.includes('medic') || text.includes('health') || text.includes('doctor') || text.includes('surgery') || text.includes('care') || text.includes('icu')) {
-      return '/images/hero_hands.jpg';
+      return '/images/campaign_healthcare.jpg';
     }
     return '/images/hero_heart_hands.jpg';
   };
@@ -137,14 +141,26 @@ export function BeneficiaryDashboard() {
     }
   };
 
-  const approvedCount = requests.filter((r) => r.status === 'APPROVED').length;
+  const filteredRequests = requests.filter((request) =>
+    `${request.title || ''} ${request.purpose || ''}`.toLowerCase().includes(search.toLowerCase()) &&
+    (statusFilter === 'ALL' || request.status === statusFilter)
+  );
   const pendingCount = requests.filter((r) => r.status === 'PENDING' || r.status === 'UNDER_REVIEW').length;
   const totalReceived = requests
     .filter((r) => r.status === 'APPROVED')
     .reduce((acc, r) => acc + (r.approvedAmount || 0), 0);
 
   return (
-    <DashboardLayout activeTab="dashboard">
+    <DashboardLayout showWelcome={false}>
+      <div className="beneficiary-workspace">
+      <header className="beneficiary-heading">
+        <div>
+          <span className="beneficiary-eyebrow">BENEFICIARY WORKSPACE</span>
+          <h1>Your impact starts here.</h1>
+          <p>Manage your initiatives, track funding, and keep your community moving forward.</p>
+        </div>
+        <button className="btn-primary" onClick={() => setShowCreateModal(true)}>+ Create campaign</button>
+      </header>
       
       {/* Feedback Banner */}
       {feedbackMsg && (
@@ -174,7 +190,7 @@ export function BeneficiaryDashboard() {
         }}
       >
         {/* Total Campaigns/Requests (Blue Tint) */}
-        <div className="stat-card-blue">
+        <div className="stat-card-blue beneficiary-stat">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
             <span style={{ fontSize: '1.4rem' }}>📁</span>
             <span style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-dark)' }}>
@@ -182,12 +198,12 @@ export function BeneficiaryDashboard() {
             </span>
           </div>
           <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-            Active Requests
+            Total requests
           </div>
         </div>
 
         {/* Funds Approved/Received (Green Tint) */}
-        <div className="stat-card-green">
+        <div className="stat-card-green beneficiary-stat">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
             <span style={{ fontSize: '1.4rem' }}>💵</span>
             <span style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-dark)' }}>
@@ -195,12 +211,12 @@ export function BeneficiaryDashboard() {
             </span>
           </div>
           <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-            Approved Allocations
+            Approved allocations
           </div>
         </div>
 
         {/* Pending Requests (Amber Tint) */}
-        <div className="stat-card-amber">
+        <div className="stat-card-amber beneficiary-stat">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
             <span style={{ fontSize: '1.4rem' }}>🛡️</span>
             <span style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-dark)' }}>
@@ -208,14 +224,14 @@ export function BeneficiaryDashboard() {
             </span>
           </div>
           <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-            Pending Admin Review
+            Awaiting review
           </div>
         </div>
       </div>
 
       {/* Organization Status & Profile Strip */}
       <div
-        className="bridge-card"
+        className="bridge-card beneficiary-profile"
         style={{
           padding: '18px 24px',
           marginBottom: '28px',
@@ -254,7 +270,7 @@ export function BeneficiaryDashboard() {
       {/* My Campaigns / Requests Header */}
       <div id="campaigns" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
         <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-dark)' }}>
-          My Funding Requests
+          Funding requests
         </h2>
         <button
           onClick={() => setShowCreateModal(true)}
@@ -265,6 +281,23 @@ export function BeneficiaryDashboard() {
         </button>
       </div>
 
+      <div className="beneficiary-toolbar">
+        <label className="beneficiary-search">
+          <span aria-hidden="true">⌕</span>
+          <input aria-label="Search funding requests" placeholder="Search your requests…" value={search} onChange={(event) => setSearch(event.target.value)} />
+        </label>
+        <label className="beneficiary-filter">Status
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter requests by status">
+            <option value="ALL">All statuses</option>
+            <option value="PENDING">Pending</option>
+            <option value="UNDER_REVIEW">Under review</option>
+            <option value="APPROVED">Approved</option>
+            <option value="COMPLETED">Completed</option>
+            <option value="REJECTED">Rejected</option>
+          </select>
+        </label>
+        <span className="beneficiary-result-count" aria-live="polite">{filteredRequests.length} requests</span>
+      </div>
       {/* Governance Freeze Notification Banner */}
       {requests.some((r) => r.isFrozen || r.status === 'UNDER_REVIEW') && (
         <div
@@ -316,7 +349,7 @@ export function BeneficiaryDashboard() {
       {/* Campaigns Table with table-responsive wrapper */}
       <div id="requests" className="bridge-card" style={{ overflow: 'hidden', scrollMarginTop: '24px' }}>
         <div className="table-responsive">
-          <table style={{ width: '100%', minWidth: '600px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+          <PaginatedTable resetKey={`${search}-${statusFilter}`} style={{ width: '100%', minWidth: '600px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
             <thead>
               <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)' }}>
                 <th style={{ padding: '14px 20px', fontWeight: 600, color: 'var(--text-muted)' }}>Title</th>
@@ -327,17 +360,17 @@ export function BeneficiaryDashboard() {
               </tr>
             </thead>
             <tbody>
-              {requests.length === 0 ? (
+              {filteredRequests.length === 0 ? (
                 <tr>
                   <td colSpan="5" role="status" style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)' }}>
                     {loading
                       ? 'Loading funding requests…'
                       : requestLoadError
                       ? 'Funding requests could not be loaded. Please refresh to try again.'
-                      : 'No funding requests found for this account yet.'}
+                      : requests.length ? 'No requests match your search. Try another title or status.' : 'Your first initiative starts here. Create a request to get started.'}
                   </td>
                 </tr>
-              ) : requests.map((r, idx) => (
+              ) : filteredRequests.map((r, idx) => (
                 <tr
                   key={r._id || r.id || idx}
                   style={{
@@ -379,8 +412,8 @@ export function BeneficiaryDashboard() {
                           r.status === 'APPROVED'
                             ? 'badge-approved'
                             : r.status === 'REJECTED'
-                            ? 'stat-card-rose'
-                            : 'badge-pending'
+                            ? 'beneficiary-status-rejected'
+                            : r.status === 'COMPLETED' ? 'beneficiary-status-completed' : 'badge-pending'
                         }
                         style={{ padding: '4px 10px', borderRadius: 'var(--radius-full)' }}
                       >
@@ -430,14 +463,14 @@ export function BeneficiaryDashboard() {
                           gap: '4px',
                         }}
                       >
-                        👁️ View
+                        View details →
                       </button>
                     </div>
                   </td>
                 </tr>
               ))}
             </tbody>
-          </table>
+          </PaginatedTable>
         </div>
       </div>
 
@@ -453,7 +486,7 @@ export function BeneficiaryDashboard() {
           </p>
         ) : requests.length > 0 ? (
           <div className="table-responsive" style={{ marginTop: '12px', marginBottom: '22px' }}>
-            <table style={{ width: '100%', minWidth: '440px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.86rem' }}>
+            <PaginatedTable style={{ width: '100%', minWidth: '440px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.86rem' }}>
               <thead>
                 <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)' }}>
                   <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Funding Request</th>
@@ -478,7 +511,7 @@ export function BeneficiaryDashboard() {
                   );
                 })}
               </tbody>
-            </table>
+            </PaginatedTable>
           </div>
         ) : requestLoadError ? (
           <p role="status" style={{ color: 'var(--text-muted)', fontSize: '0.84rem', margin: '12px 0 22px' }}>
@@ -504,7 +537,7 @@ export function BeneficiaryDashboard() {
           </p>
         ) : transactions.length > 0 ? (
           <div className="table-responsive" style={{ marginTop: '14px' }}>
-            <table style={{ width: '100%', minWidth: '560px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.86rem' }}>
+            <PaginatedTable style={{ width: '100%', minWidth: '560px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.86rem' }}>
               <thead>
                 <tr style={{ backgroundColor: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-light)' }}>
                   <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Funding Request</th>
@@ -539,7 +572,7 @@ export function BeneficiaryDashboard() {
                   );
                 })}
               </tbody>
-            </table>
+            </PaginatedTable>
           </div>
         ) : <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', margin: '12px 0 0' }}>No donation transactions recorded yet.</p>}
       </div>
@@ -808,7 +841,7 @@ export function BeneficiaryDashboard() {
                 }
                 alt={selectedCampaignDetails.title}
                 onError={(e) => {
-                  e.currentTarget.src = '/images/campaign_water.jpg';
+                  e.currentTarget.src = '/images/campaign_clean_water.jpg';
                 }}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
               />
@@ -1117,6 +1150,7 @@ export function BeneficiaryDashboard() {
         </div>
       )}
 
+      </div>
     </DashboardLayout>
   );
 }

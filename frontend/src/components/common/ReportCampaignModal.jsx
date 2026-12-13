@@ -175,7 +175,7 @@ export function ReportCampaignModal({ isOpen, onClose, campaign, onReportSuccess
                 marginBottom: '20px',
               }}
             >
-              🏛️ <strong>Decentralized Governance Rule:</strong> When community reports reach the configurable threshold, campaign funds and release approvals are immediately <strong>frozen</strong>. The beneficiary must provide verification documents, images, and videos for donor weighted voting.
+              🏛️ <strong>Decentralized Governance Rule:</strong> When community reports reach the configurable threshold, campaign funds and release approvals are immediately <strong>frozen</strong>. The beneficiary must provide verification documents, images, and videos for review by eligible campaign donors.
             </div>
 
             {errorMsg && (

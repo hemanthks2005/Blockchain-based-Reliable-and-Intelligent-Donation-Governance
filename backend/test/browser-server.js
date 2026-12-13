@@ -47,6 +47,15 @@ for (const [index, status] of ['FROZEN_PENDING_EVIDENCE', 'VOTING_OPEN', 'RESOLV
     evidence: status === 'VOTING_OPEN' ? { explanation: 'The beneficiary supplied project records for donor review.', submittedAt: new Date() } : {},
     voting: { startDate: new Date(Date.now() - 3600000), endDate: new Date(Date.now() + 86400000), votes: [] } });
 }
+if (process.env.FINALIZATION_TEST === '1') {
+  const { CampaignBallot } = await import('../src/models/CampaignBallot.js');
+  await CampaignBallot.init();
+  for (const [index, choice] of ['GENUINE', 'FRAUD'].entries()) {
+    await FundRequest.updateOne({ _id: fixtureCampaigns[index]._id }, { status: 'APPROVED', isFrozen: false });
+    await GovernanceDispute.updateOne({ campaignId: fixtureCampaigns[index]._id }, { status: 'ACTIVE_CAMPAIGN' });
+    await CampaignBallot.create({ campaignId: fixtureCampaigns[index]._id, donorId: fixtureDonor._id, choice });
+  }
+}
 const port = Number(process.env.BROWSER_TEST_PORT || 15050);
 const server = app.listen(port, '127.0.0.1', () => console.log(`Isolated browser test API ready at http://127.0.0.1:${port}`));
 async function shutdown() {

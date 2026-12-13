@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { CampaignVotePrompt } from './CampaignVotePrompt';
 import donationService from '../../services/donation.service';
 import { useAuth } from '../../context/AuthContext';
 
@@ -20,17 +21,21 @@ export function DonationModal({ isOpen, onClose, campaign, onDonateSuccess }) {
   const { currentUser, user } = useAuth();
   const activeUser = currentUser || user;
 
-  const [step, setStep] = useState('input'); // 'input' | 'acknowledgement'
+  const [step, setStep] = useState('input'); // 'input' | 'voting' | 'acknowledgement'
   const [amountInr, setAmountInr] = useState('1000');
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [acknowledgement, setAcknowledgement] = useState(null);
+  const [reviewComplete, setReviewComplete] = useState(false);
 
-  if (!isOpen || !campaign) return null;
+  // A late gateway confirmation must still reveal the vote after checkout dismisses.
+  if ((!isOpen && !acknowledgement) || !campaign) return null;
 
   const parsedAmount = Math.max(1, parseInt(amountInr || '0', 10));
 
   const handleReset = () => {
+    if (isProcessing || (step === 'voting' && !reviewComplete)) return;
+    setReviewComplete(false);
     setStep('input');
     setAmountInr('1000');
     setErrorMessage('');
@@ -49,30 +54,11 @@ export function DonationModal({ isOpen, onClose, campaign, onDonateSuccess }) {
     setIsProcessing(true);
 
     try {
-      // 1. Create Razorpay Order on Backend with graceful client fallback
-      let orderData = null;
-      try {
-        orderData = await donationService.createRazorpayOrder({
-          requestId: campaign._id || campaign.id || '67abc1234567890123456801',
-          amount: parsedAmount,
-          donorId: activeUser?._id || activeUser?.id,
-          donorName: activeUser?.name || 'Generous Donor',
-          donorEmail: activeUser?.email || '',
-        });
-      } catch (backendErr) {
-        console.warn('Backend order creation offline or network issue, using direct Razorpay gateway:', backendErr);
-        orderData = {
-          donationId: 'don_' + Date.now(),
-          amount: parsedAmount,
-          amountInPaise: parsedAmount * 100,
-          currency: 'INR',
-          keyId: import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_TpHSB9BBWmAuow',
-          campaignTitle: campaign.title,
-          beneficiaryName: campaign.beneficiary || campaign.beneficiaryName || 'NGO Beneficiary',
-          donorName: activeUser?.name || 'Generous Donor',
-          donorEmail: activeUser?.email || '',
-        };
-      }
+      const orderData = await donationService.createRazorpayOrder({
+        requestId: campaign._id || campaign.id, amount: parsedAmount,
+        donorId: activeUser?._id || activeUser?.id,
+        donorName: activeUser?.name, donorEmail: activeUser?.email,
+      });
 
       // 2. Load Razorpay Checkout Script
       const scriptLoaded = await loadRazorpayScript();
@@ -88,49 +74,22 @@ export function DonationModal({ isOpen, onClose, campaign, onDonateSuccess }) {
           image: '/images/bridge_logo.png',
           ...(orderData.orderId && orderData.orderId.startsWith('order_') ? { order_id: orderData.orderId } : {}),
           handler: async function (response) {
+            setIsProcessing(true);
             try {
-              let verifyRes = null;
-              try {
-                // 3. Verify Payment & Receive Simple Acknowledgement
-                verifyRes = await donationService.verifyRazorpayPayment({
-                  donationId: orderData.donationId,
-                  razorpayOrderId: response.razorpay_order_id || orderData.orderId,
-                  razorpayPaymentId: response.razorpay_payment_id,
-                  razorpaySignature: response.razorpay_signature,
-                  amount: parsedAmount,
-                  requestId: campaign._id || campaign.id,
-                  campaignTitle: campaign.title,
-                  beneficiaryName: campaign.beneficiary || campaign.beneficiaryName || 'NGO Beneficiary',
-                  beneficiaryId: campaign.beneficiaryId || '67abc1234567890123456791',
-                  beneficiaryAddress: campaign.beneficiaryAddress,
-                  donorId: activeUser?._id || activeUser?.id || '67abc1234567890123456781',
-                  donorName: activeUser?.name || 'Generous Donor',
-                  donorEmail: activeUser?.email || '',
-                });
-              } catch (vErr) {
-                console.warn('Backend verification call offline, generating acknowledgement locally:', vErr);
-              }
-
-              const ack = verifyRes?.acknowledgement || {
-                receiptNumber: `REC-${new Date().getFullYear()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
+              const verifyRes = await donationService.verifyRazorpayPayment({
                 donationId: orderData.donationId,
-                campaignTitle: campaign.title,
-                beneficiaryName: campaign.beneficiary || campaign.beneficiaryName || 'NGO Beneficiary',
-                amount: parsedAmount,
-                currency: 'INR',
-                paymentMethod: 'Razorpay (UPI / Card)',
-                paymentId: response.razorpay_payment_id || `pay_${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
-                donorName: activeUser?.name || 'Generous Donor',
-                status: 'Paid & Acknowledged',
-                timestamp: new Date().toLocaleString('en-IN', {
-                  dateStyle: 'medium',
-                  timeStyle: 'short',
-                }),
-              };
-
+                razorpayOrderId: response.razorpay_order_id || orderData.orderId,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+                requestId: campaign._id || campaign.id,
+              });
+              const ack = verifyRes?.acknowledgement;
+              if (!ack) throw new Error('Payment confirmation is unavailable. Please check your donation history before trying again.');
               setAcknowledgement(ack);
-              setStep('acknowledgement');
+              setReviewComplete(false);
+              setStep('voting');
               setIsProcessing(false);
+              window.dispatchEvent(new CustomEvent('bridge:donation-confirmed'));
               if (onDonateSuccess) onDonateSuccess(ack);
             } catch (err) {
               setErrorMessage(err.message || 'Payment verification failed');
@@ -163,48 +122,7 @@ export function DonationModal({ isOpen, onClose, campaign, onDonateSuccess }) {
         });
         rzp.open();
       } else {
-        // Fallback Razorpay test simulation (in case checkout script is blocked by sandbox)
-        setTimeout(async () => {
-          try {
-            const simulatedPayId = `pay_Rzp${Math.random().toString(36).substring(2, 10).toUpperCase()}`;
-            let verifyRes = null;
-            try {
-              verifyRes = await donationService.verifyRazorpayPayment({
-                donationId: orderData.donationId,
-                razorpayOrderId: orderData.orderId,
-                razorpayPaymentId: simulatedPayId,
-                razorpaySignature: 'simulated_test_sig',
-              });
-            } catch (vErr) {
-              console.warn('Backend verification call offline, generating acknowledgement locally:', vErr);
-            }
-
-            const ack = verifyRes?.acknowledgement || {
-              receiptNumber: `REC-${new Date().getFullYear()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
-              donationId: orderData.donationId,
-              campaignTitle: campaign.title,
-              beneficiaryName: campaign.beneficiary || campaign.beneficiaryName || 'NGO Beneficiary',
-              amount: parsedAmount,
-              currency: 'INR',
-              paymentMethod: 'Razorpay (UPI / Card)',
-              paymentId: simulatedPayId,
-              donorName: activeUser?.name || 'Generous Donor',
-              status: 'Paid & Acknowledged',
-              timestamp: new Date().toLocaleString('en-IN', {
-                dateStyle: 'medium',
-                timeStyle: 'short',
-              }),
-            };
-
-            setAcknowledgement(ack);
-            setStep('acknowledgement');
-            setIsProcessing(false);
-            if (onDonateSuccess) onDonateSuccess(ack);
-          } catch (err) {
-            setErrorMessage(err.message || 'Payment simulation failed');
-            setIsProcessing(false);
-          }
-        }, 800);
+        throw new Error('Payment checkout could not load. Please try again.');
       }
     } catch (err) {
       setErrorMessage(err.message || 'Failed to initiate Razorpay payment. Please try again.');
@@ -228,10 +146,10 @@ export function DonationModal({ isOpen, onClose, campaign, onDonateSuccess }) {
       onClick={handleReset}
     >
       <div
-        className="bridge-card donation-modal-panel"
+        role="dialog" aria-modal="true" aria-label="Donation and campaign vote" className="bridge-card donation-modal-panel"
         style={{
           width: '100%',
-          maxWidth: '480px',
+          maxWidth: '480px', maxHeight: '90vh', overflowY: 'auto',
           padding: '28px',
           backgroundColor: '#ffffff',
           position: 'relative',
@@ -240,9 +158,11 @@ export function DonationModal({ isOpen, onClose, campaign, onDonateSuccess }) {
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Close Button */}
-        <button
+        {/* Complete the campaign vote before closing. */}
+        {(step !== 'voting' || reviewComplete) && <button
           onClick={handleReset}
+          disabled={isProcessing}
+          aria-label="Close donation dialog"
           style={{
             position: 'absolute',
             top: '16px',
@@ -256,11 +176,12 @@ export function DonationModal({ isOpen, onClose, campaign, onDonateSuccess }) {
           }}
         >
           ✕
-        </button>
+        </button>}
 
         {/* ============================================================== */}
         {/* STEP 1: RAZORPAY PAYMENT INTERFACE                             */}
         {/* ============================================================== */}
+        {step === 'voting' && <CampaignVotePrompt onCompleteChange={setReviewComplete} donationId={acknowledgement?.donationId} campaignId={campaign._id || campaign.id} title={campaign.title} onDone={() => setStep('acknowledgement')} />}
         {step === 'input' && (
           <div>
             {/* Header with Razorpay Logo / Badge */}

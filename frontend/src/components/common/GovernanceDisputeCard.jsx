@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import * as govService from '../../services/governance.service';
+import { CampaignVoterDetails } from './CampaignVoterDetails';
 import { useAuth, ROLES } from '../../context/AuthContext';
 
 export function GovernanceDisputeCard({ campaignId: campaignReference, onStatusChange, onVoteCast, onFinalized }) {
@@ -40,7 +41,7 @@ export function GovernanceDisputeCard({ campaignId: campaignReference, onStatusC
   const { dispute, campaign, eligibility } = data;
 
   // If campaign is active with no reports, no need to show dispute card
-  if (dispute.status === 'ACTIVE_CAMPAIGN' && dispute.reportCount === 0) {
+  if (role !== ROLES.ADMIN && dispute.status === 'ACTIVE_CAMPAIGN' && dispute.reportCount === 0) {
     return null;
   }
 
@@ -117,7 +118,7 @@ export function GovernanceDisputeCard({ campaignId: campaignReference, onStatusC
             </h3>
           </div>
           <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0 }}>
-            Review the evidence. Eligible campaign donors can cast one final Genuine or Fraud vote.
+            Review campaign evidence and donor feedback. Each donor’s latest review counts as one vote.
           </p>
         </div>
 
@@ -134,12 +135,12 @@ export function GovernanceDisputeCard({ campaignId: campaignReference, onStatusC
           )}
           {dispute.status === 'RESOLVED_APPROVED' && (
             <span className="badge-approved" style={{ fontSize: '0.78rem', padding: '6px 14px' }}>
-              ✓ RESOLVED: APPROVED (Disbursements Resumed)
+              ✓ Finalized · Ready for fund release
             </span>
           )}
           {dispute.status === 'RESOLVED_REJECTED' && (
             <span style={{ backgroundColor: 'rgba(239, 68, 68, 0.15)', color: 'var(--danger-red)', padding: '6px 12px', borderRadius: 'var(--radius-full)', fontSize: '0.78rem', fontWeight: 700 }}>
-              ✗ RESOLVED: REJECTED (Refunds Initiated)
+              ✗ Finalized · Fund release blocked · Refund pending
             </span>
           )}
           {dispute.status === 'ACTIVE_CAMPAIGN' && (
@@ -150,6 +151,7 @@ export function GovernanceDisputeCard({ campaignId: campaignReference, onStatusC
         </div>
       </div>
 
+      {role === ROLES.ADMIN && data.voterDetails && <CampaignVoterDetails details={data.voterDetails} onRefresh={loadDispute} loading={loading} />}
       {/* Freeze / Reason Notice Box */}
       {dispute.freezeReason && (
         <div

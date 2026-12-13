@@ -1,0 +1,17 @@
+.campaign-voter-details { margin: 22px 0; padding-top: 22px; border-top: 1px solid #e4ebe8; }
+.campaign-voter-details h3 { font-size: 1.05rem; margin: 8px 0 18px; }
+.voter-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.voter-summary-grid > div { background: #f7f9fc; border: 1px solid #e5eaf1; border-radius: 12px; padding: 16px; }
+.voter-summary-grid span { display: block; font-size: .8rem; color: #62748a; margin-bottom: 8px; }
+.voter-summary-grid strong { display: block; font-size: 1.6rem; line-height: 1.2; }
+.voter-summary-grid .voter-summary-genuine { background: #effbf5; border-color: #cceede; color: #047857; }
+.voter-summary-grid .voter-summary-fraud { background: #fff4f5; border-color: #f4dce0; color: #b42335; }
+.voter-result-bar { display: flex; height: 8px; border-radius: 8px; overflow: hidden; background: #e8edf2; }
+.campaign-voter-details select { padding: 9px 32px 9px 12px; border: 1px solid #d5dfeb; border-radius: 8px; background: white; color: #253b53; font: inherit; }
+.campaign-voter-details table { margin-top: 12px; font-size: .85rem; }
+.campaign-voter-details thead { background: #f6f8fb; color: #62748a; }
+.campaign-voter-details td { border-bottom: 1px solid #edf0f4; }
+.voter-status { display: inline-block; border-radius: 20px; padding: 5px 10px; font-size: .76rem; font-weight: 600; background: #f1f4f8; color: #60718a; }
+.voter-status.genuine { background: #e5f8ef; color: #047857; }
+.voter-status.fraud { background: #fff0f1; color: #b42335; }
+@media (max-width: 650px) { .voter-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

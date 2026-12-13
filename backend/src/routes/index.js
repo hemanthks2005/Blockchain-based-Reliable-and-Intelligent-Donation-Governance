@@ -8,6 +8,7 @@ import donationRoutes from './donation.routes.js';
 import adminRoutes from './admin.routes.js';
 import governanceRoutes from './governance.routes.js';
 import votingRoutes from './voting.routes.js';
+import notificationRoutes from './notification.routes.js';
 
 const router = Router();
 
@@ -20,6 +21,7 @@ router.use('/donations', donationRoutes);
 router.use('/admin', adminRoutes);
 router.use('/governance', governanceRoutes);
 router.use('/voting', votingRoutes);
+router.use('/notifications', notificationRoutes);
 
 // Meta index route
 router.get('/', (req, res) => {
@@ -34,6 +36,7 @@ router.get('/', (req, res) => {
       beneficiaries: '/api/v1/beneficiaries',
       requests: '/api/v1/requests',
       donations: '/api/v1/donations',
+      notifications: '/api/v1/notifications',
       transactions: '/api/v1/transactions',
       admin: '/api/v1/admin',
     },

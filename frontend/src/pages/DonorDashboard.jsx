@@ -8,7 +8,6 @@ import * as govService from '../services/governance.service';
 import { useAuth } from '../context/AuthContext';
 import { ReportCampaignModal } from '../components/common/ReportCampaignModal';
 import { DonorActivity } from '../components/donor/DonorActivity';
-import { DonorCampaignReviews } from '../components/donor/DonorCampaignReviews';
 
 export function DonorDashboard() {
   const { currentUser, user, updateProfile } = useAuth();
@@ -28,9 +27,6 @@ export function DonorDashboard() {
   const [donationsError, setDonationsError] = useState('');
 
   // Governance Dispute & Reporting State
-  const [activeDisputes, setActiveDisputes] = useState([]);
-  const [loadingDisputes, setLoadingDisputes] = useState(false);
-  const [disputesError, setDisputesError] = useState('');
   const [isReportOpen, setIsReportOpen] = useState(false);
   const [reportingCampaign, setReportingCampaign] = useState(null);
 
@@ -78,13 +74,13 @@ export function DonorDashboard() {
   const getCampaignImage = (title = '', desc = '') => {
     const text = `${title} ${desc}`.toLowerCase();
     if (text.includes('water') || text.includes('scarcity') || text.includes('well') || text.includes('flood') || text.includes('clean water')) {
-      return '/images/campaign_water.jpg';
+      return '/images/campaign_clean_water.jpg';
     }
     if (text.includes('edu') || text.includes('school') || text.includes('child') || text.includes('learn') || text.includes('stem')) {
       return '/images/campaign_education.jpg';
     }
     if (text.includes('medic') || text.includes('health') || text.includes('doctor') || text.includes('surgery') || text.includes('care') || text.includes('icu')) {
-      return '/images/hero_hands.jpg';
+      return '/images/campaign_healthcare.jpg';
     }
     return '/images/hero_heart_hands.jpg';
   };
@@ -131,7 +127,7 @@ export function DonorDashboard() {
       title: 'Medical Support',
       beneficiary: 'Care Foundation',
       desc: 'Help critical patients get life-saving essential surgery assistance, oxygen supply, and medicines.',
-      image: '/images/hero_hands.jpg',
+      image: '/images/campaign_healthcare.jpg',
       raised: '₹5,20,000',
       goal: '₹8,00,000',
       percent: 65,
@@ -143,7 +139,7 @@ export function DonorDashboard() {
       title: 'Clean Water Initiative',
       beneficiary: 'Water4All',
       desc: 'Bring clean, safe drinking water to remote villages and schools through solar water wells.',
-      image: '/images/campaign_water.jpg',
+      image: '/images/campaign_clean_water.jpg',
       raised: '₹3,75,000',
       goal: '₹6,00,000',
       percent: 62,
@@ -155,7 +151,7 @@ export function DonorDashboard() {
       title: 'Bengaluru water scarcity',
       beneficiary: 'NGO Hope',
       desc: 'Provide emergency clean water supply, water tankers, rainwater harvesting filters, and purification to drought-affected communities across Bengaluru.',
-      image: '/images/campaign_water.jpg',
+      image: '/images/campaign_clean_water.jpg',
       raised: '₹0',
       goal: '₹3,00,000',
       percent: 0,
@@ -165,6 +161,24 @@ export function DonorDashboard() {
 
   const [campaigns, setCampaigns] = useState([]);
   const [loadingCampaigns, setLoadingCampaigns] = useState(false);
+  const [campaignPage, setCampaignPage] = useState(1);
+  const [campaignSearch, setCampaignSearch] = useState('');
+  const [campaignSort, setCampaignSort] = useState('featured');
+  const filteredCampaigns = campaigns.filter(campaign =>
+    `${campaign.title} ${campaign.desc} ${campaign.beneficiary}`.toLowerCase().includes(campaignSearch.trim().toLowerCase())
+  ).sort((a, b) => campaignSort === 'progress' ? b.percent - a.percent : campaignSort === 'title' ? a.title.localeCompare(b.title) : 0);
+  const campaignPageSize = 4;
+  const campaignPageCount = Math.max(1, Math.ceil(filteredCampaigns.length / campaignPageSize));
+  const currentCampaignPage = Math.min(campaignPage, campaignPageCount);
+  const campaignStart = (currentCampaignPage - 1) * campaignPageSize;
+  const visibleCampaigns = currentTab === 'browse'
+    ? filteredCampaigns.slice(campaignStart, campaignStart + campaignPageSize)
+    : campaigns.slice(0, 3);
+
+  useEffect(() => setCampaignPage(1), [currentTab, campaignSearch, campaignSort]);
+  useEffect(() => {
+    setCampaignPage((page) => Math.min(page, campaignPageCount));
+  }, [campaignPageCount]);
 
   const loadCampaigns = async () => {
     setLoadingCampaigns(true);
@@ -175,20 +189,6 @@ export function DonorDashboard() {
       console.warn('Could not load dynamic approved campaigns:', err);
     } finally {
       setLoadingCampaigns(false);
-    }
-  };
-
-  const loadDisputes = async () => {
-    setLoadingDisputes(true);
-    setDisputesError('');
-    try {
-      const list = await govService.fetchAllDisputes();
-      setActiveDisputes(Array.isArray(list) ? list : []);
-    } catch (err) {
-      setDisputesError('Campaign reviews could not be updated.');
-      console.warn('Could not load governance disputes:', err);
-    } finally {
-      setLoadingDisputes(false);
     }
   };
 
@@ -218,8 +218,17 @@ export function DonorDashboard() {
   useEffect(() => { loadDonations(); }, [activeUser?.id, activeUser?._id]);
   useEffect(() => {
     if (currentTab === 'dashboard' || currentTab === 'browse') loadCampaigns();
-    if (currentTab === 'dashboard') loadDisputes();
   }, [currentTab]);
+
+  useEffect(() => {
+    const refresh = () => { loadDonations(); loadCampaigns(); };
+    window.addEventListener('bridge:donation-confirmed', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.removeEventListener('bridge:donation-confirmed', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [activeUser?.id, activeUser?._id]);
 
   const handleOpenDonate = (campaign) => {
     setSelectedCampaign(campaign);
@@ -229,7 +238,6 @@ export function DonorDashboard() {
   const handleDonateSuccess = (tx) => {
     loadDonations();
     loadCampaigns();
-    loadDisputes();
   };
 
   const handleOpenTrack = (donation) => {
@@ -315,7 +323,7 @@ export function DonorDashboard() {
     .toUpperCase();
 
   return (
-    <DashboardLayout activeTab={currentTab} showWelcome={currentTab === 'dashboard' || currentTab === 'profile'}>
+    <DashboardLayout activeTab={currentTab} showWelcome={false}>
       
       {currentTab === 'profile' ? (
         /* ============================================================== */
@@ -412,7 +420,7 @@ export function DonorDashboard() {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
               gap: '24px',
               alignItems: 'start',
             }}
@@ -475,7 +483,7 @@ export function DonorDashboard() {
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.84rem' }}>
-                  <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>Campaigns Supported:</span>
+                  <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>Campaigns supported:</span>
                   <span style={{ fontWeight: 700, color: 'var(--text-dark)' }}>
                     {stats.campaignsSupported} initiatives
                   </span>
@@ -748,18 +756,21 @@ export function DonorDashboard() {
         /* ============================================================== */
         <>
           {currentTab === 'dashboard' && <>
-          <header className="donor-overview-heading"><h1>Your giving overview</h1><p>Track your contributions and review the campaigns you support.</p></header>
+          <header className="donor-overview-heading donor-overview-hero">
+            <div><span className="donor-eyebrow">YOUR GIVING, AT A GLANCE</span><h1>A little generosity. A lasting impact.</h1><p>Welcome back{activeUser?.name ? `, ${activeUser.name.split(' ')[0]}` : ''}. Follow your contributions and discover your next cause.</p></div>
+            <Link to="/donor#browse" className="btn-primary">Explore campaigns <span aria-hidden="true">↗</span></Link>
+          </header>
           {/* Giving summary */}
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
               gap: '20px',
               marginBottom: '36px',
             }}
           >
             {/* Total Donated (Green Tint) */}
-            <div className="stat-card-green">
+            <div className="stat-card-green donor-summary-card">
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
                 <span style={{ fontSize: '1.5rem' }}>💵</span>
                 <div>
@@ -774,7 +785,7 @@ export function DonorDashboard() {
             </div>
 
             {/* Campaigns Supported (Rose Tint) */}
-            <div className="stat-card-rose">
+            <div className="stat-card-rose donor-summary-card">
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
                 <span style={{ fontSize: '1.5rem' }}>💖</span>
                 <span style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-dark)' }}>
@@ -787,7 +798,7 @@ export function DonorDashboard() {
             </div>
 
             {/* Transactions (Cyan/Blue Tint) */}
-            <div className="stat-card-cyan">
+            <div className="stat-card-cyan donor-summary-card">
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
                 <span style={{ fontSize: '1.5rem' }}>⛓️</span>
                 <span style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-dark)' }}>
@@ -800,27 +811,32 @@ export function DonorDashboard() {
             </div>
           </div>
 
-          <DonorCampaignReviews disputes={activeDisputes} donations={myDonations} loading={loadingDisputes || loadingDonations} error={disputesError} onRefresh={loadDisputes} />
           </>}
           {currentTab === 'browse' && <header className="donor-overview-heading"><Link className="btn-secondary" to="/donor" style={{ display: 'inline-flex', marginBottom: '16px' }}>← Back to Dashboard</Link><h1>Browse Campaigns</h1><p>Explore approved initiatives and choose a campaign to support.</p></header>}
 
           {/* Featured Campaigns Section */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+      <div className="donor-campaign-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-dark)' }}>
-          {currentTab === 'browse' ? 'All Verified Initiatives' : 'Featured Verified Initiatives'}
+          {currentTab === 'browse' ? 'Find your next cause' : 'Causes worth caring about'}
         </h2>
         {currentTab === 'dashboard' && <Link to="/donor#browse" style={{ color: 'var(--accent-blue)', fontSize: '0.85rem', fontWeight: 600 }}>
           View All Campaigns →
         </Link>}
       </div>
 
+      {currentTab === 'browse' && <div className="donor-campaign-toolbar">
+        <label><span>Search campaigns</span><input type="search" value={campaignSearch} onChange={event => setCampaignSearch(event.target.value)} placeholder="Search a cause, community, or keyword…" /></label>
+        <label><span>Sort by</span><select value={campaignSort} onChange={event => setCampaignSort(event.target.value)}><option value="featured">Featured</option><option value="progress">Most funded (%)</option><option value="title">Campaign name</option></select></label>
+        <span className="donor-campaign-count" aria-live="polite">{filteredCampaigns.length} campaigns</span>
+      </div>}
+      {currentTab === 'browse' && campaigns.length > 0 && !filteredCampaigns.length && <div className="donor-empty"><h3>No matching campaigns</h3><p>Try another cause, community, or keyword.</p><button className="btn-secondary" onClick={() => setCampaignSearch('')}>Clear search</button></div>}
       {loadingCampaigns && !campaigns.length && <p role="status">Loading campaigns…</p>}
       {!loadingCampaigns && !campaigns.length && <p role="status">No approved campaigns are available yet.</p>}
       <div className="donor-featured-grid">
-        {(currentTab === 'browse' ? campaigns : campaigns.slice(0, 3)).map((camp) => (
+        {visibleCampaigns.map((camp) => (
           <div
             key={camp.id || camp._id}
-            className="bridge-card"
+            className="bridge-card donor-campaign-card"
             style={{
               overflow: 'hidden',
               display: 'flex',
@@ -829,12 +845,12 @@ export function DonorDashboard() {
               border: camp.isFrozen ? '2px solid #fca5a5' : '1px solid var(--border-light)',
             }}
           >
-            <div style={{ height: '160px', overflow: 'hidden', position: 'relative' }}>
+            <div className="donor-campaign-image" style={{ height: '160px', overflow: 'hidden', position: 'relative' }}>
               <img
                 src={camp.image}
                 alt={camp.title}
                 onError={(e) => {
-                  e.currentTarget.src = '/images/campaign_water.jpg';
+                  e.currentTarget.src = '/images/campaign_clean_water.jpg';
                 }}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
               />
@@ -857,7 +873,7 @@ export function DonorDashboard() {
               </div>
             </div>
 
-            <div style={{ padding: '18px', flex: 1, display: 'flex', flexDirection: 'column' }}>
+            <div className="donor-campaign-body" style={{ padding: '18px', flex: 1, display: 'flex', flexDirection: 'column' }}>
               <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '4px' }}>
                 by {camp.beneficiary || 'NGO Hope'}
               </div>
@@ -890,7 +906,8 @@ export function DonorDashboard() {
                   <span style={{ color: 'var(--primary-green)' }}>{camp.raised}</span>
                   <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>/ {camp.goal}</span>
                 </div>
-                <div className="progress-bar-bg">
+                <div className="donor-progress-caption"><span>Funding progress</span><span>{camp.percent}%</span></div>
+                <div className="progress-bar-bg" role="progressbar" aria-label={`${camp.title} funding progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={camp.percent}>
                   <div className="progress-bar-fill" style={{ width: `${camp.percent}%` }} />
                 </div>
               </div>
@@ -914,6 +931,7 @@ export function DonorDashboard() {
               )}
 
               <button
+                className="donor-report-button"
                 onClick={() => {
                   setReportingCampaign(camp);
                   setIsReportOpen(true);
@@ -935,13 +953,26 @@ export function DonorDashboard() {
                   gap: '6px',
                 }}
               >
-                <span>🚨</span> Report Suspicious Campaign
+                Report a concern
               </button>
               <Link to={`/donor/campaigns/${camp.id || camp._id}`} style={{ textAlign: 'center', marginTop: '12px', color: 'var(--primary-green)', fontWeight: 600 }}>View campaign details →</Link>
             </div>
           </div>
         ))}
       </div>
+
+      {currentTab === 'browse' && filteredCampaigns.length > 0 && (
+        <nav aria-label="Campaign pagination" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginTop: '24px', marginBottom: '24px' }}>
+          <span aria-live="polite" style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+            Showing {campaignStart + 1}–{Math.min(campaignStart + campaignPageSize, filteredCampaigns.length)} of {filteredCampaigns.length} campaigns
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <button type="button" className="btn-secondary" disabled={currentCampaignPage === 1} onClick={() => setCampaignPage(currentCampaignPage - 1)}>Previous</button>
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>Page {currentCampaignPage} of {campaignPageCount}</span>
+            <button type="button" className="btn-secondary" disabled={currentCampaignPage === campaignPageCount} onClick={() => setCampaignPage(currentCampaignPage + 1)}>Next</button>
+          </div>
+        </nav>
+      )}
 
       {currentTab === 'dashboard' && <DonorActivity donations={myDonations} loading={loadingDonations} error={donationsError} onRefresh={loadDonations} onTrack={handleOpenTrack} compact />}
     </>
@@ -972,7 +1003,6 @@ export function DonorDashboard() {
         campaign={reportingCampaign}
         onReportSuccess={() => {
           loadCampaigns();
-          loadDisputes();
         }}
       />
 

@@ -1,0 +1,19 @@
+.campaign-vote-prompt { color: #132238; padding-top: 8px; }
+.campaign-vote-thanks { color: #047857; font-size: .85rem; font-weight: 700; margin: 0 0 10px; }
+.campaign-vote-prompt h2 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 16px; letter-spacing: -.025em; }
+.campaign-vote-name { background: #f0f8f5; border-radius: 10px; padding: 14px 16px; font-weight: 650; line-height: 1.5; margin: 0 0 18px; }
+.campaign-vote-intro { color: #526477; font-size: .92rem; line-height: 1.6; margin: 0 0 16px; }
+.campaign-vote-prompt fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.campaign-vote-prompt legend { font-size: .82rem; font-weight: 700; margin-bottom: 8px; }
+.campaign-vote-option { display: flex; gap: 12px; align-items: flex-start; padding: 16px; margin-bottom: 10px; border: 1px solid #dce5e2; border-radius: 12px; cursor: pointer; transition: background .15s, border-color .15s; }
+.campaign-vote-option:hover { background: #f8fbfa; border-color: #90b7a8; }
+.campaign-vote-option.is-selected { background: #edfaf4; border-color: #059669; box-shadow: 0 0 0 1px #059669; }
+.campaign-vote-option:focus-within { outline: 2px solid #059669; outline-offset: 3px; }
+.campaign-vote-option input { accent-color: #059669; margin-top: 4px; flex-shrink: 0; }
+.campaign-vote-option strong { display: block; font-size: .97rem; margin-bottom: 4px; }
+.campaign-vote-option span span { display: block; color: #526477; font-size: .82rem; line-height: 1.5; }
+.campaign-vote-note { font-size: .78rem; color: #657488; line-height: 1.6; margin: 14px 0 18px; }
+.campaign-vote-submit { width: 100%; }
+.campaign-vote-later { display: block; width: 100%; padding: 12px; margin-top: 8px; border: 0; background: transparent; color: #526477; font-size: .83rem; cursor: pointer; }
+.campaign-vote-later:hover { color: #047857; text-decoration: underline; }
+.campaign-vote-later:disabled { cursor: wait; opacity: .6; }

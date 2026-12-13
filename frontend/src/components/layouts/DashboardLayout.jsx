@@ -1,8 +1,9 @@
+import '../../pages/DonorDashboard.css';
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth, ROLES } from '../../context/AuthContext';
 import { BridgeLogo } from '../common/BridgeLogo';
-import { votingPath } from '../../routes/votingPaths';
+import { NotificationBell } from '../common/NotificationBell';
 
 export function DashboardLayout({ children, activeTab: propActiveTab, showWelcome = true }) {
   const { currentUser, role, logout } = useAuth();
@@ -39,14 +40,16 @@ export function DashboardLayout({ children, activeTab: propActiveTab, showWelcom
     { id: 'dashboard', label: 'Dashboard', icon: '📊', path: '/admin' },
     { id: 'verify', label: 'Verify Beneficiaries', icon: '🛡️', path: '/admin#verify' },
     { id: 'approve', label: 'Approve Campaigns', icon: '📋', path: '/admin#approve' },
+    { id: 'donor-reports', label: 'Donor Reports', icon: '🚩', path: '/admin#donor-reports' },
     { id: 'release', label: 'Fund Release', icon: '💸', path: '/admin#release' },
     { id: 'donations', label: 'View Donations', icon: '👁️', path: '/admin#donations' },
     { id: 'users', label: 'Users', icon: '👥', path: '/admin#users' },
     { id: 'logs', label: 'Transaction Logs', icon: '📜', path: '/admin#logs' },
+    { id: 'reports', label: 'Reports & Analytics', icon: '📈', path: '/admin#reports' },
     { id: 'profile', label: 'Profile', icon: '👤', path: '/admin#profile' },
   ];
 
-  const navItems = [...(role === ROLES.ADMIN ? adminNav : role === ROLES.BENEFICIARY ? beneficiaryNav : donorNav), { id: 'voting', label: 'Community Voting', icon: '🗳️', path: votingPath(role) }];
+  const navItems = role === ROLES.ADMIN ? adminNav : role === ROLES.BENEFICIARY ? beneficiaryNav : donorNav;
   const dashboardHome = role === ROLES.ADMIN ? '/admin' : role === ROLES.BENEFICIARY ? '/beneficiary' : '/donor';
   const profilePath = role === ROLES.BENEFICIARY ? '/beneficiary#profile' : role === ROLES.ADMIN ? '/admin#profile' : '/donor#profile';
 
@@ -135,7 +138,7 @@ export function DashboardLayout({ children, activeTab: propActiveTab, showWelcom
   );
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: 'var(--bg-app)', position: 'relative' }}>
+    <div className={role === ROLES.BENEFICIARY ? 'beneficiary-layout' : role === ROLES.DONOR ? 'donor-layout' : role === ROLES.ADMIN ? 'admin-layout' : undefined} style={{ display: 'flex', minHeight: '100vh', backgroundColor: 'var(--bg-app)', position: 'relative' }}>
       
       {/* Desktop Left Sidebar (Screen 3, 4, 5) */}
       <aside
@@ -236,6 +239,9 @@ export function DashboardLayout({ children, activeTab: propActiveTab, showWelcom
         {/* Dashboard Body */}
         <main className="dashboard-main" style={{ flex: 1, padding: 'clamp(16px, 3vw, 36px)', overflowY: 'auto' }}>
           
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
+            <NotificationBell />
+          </div>
           {/* Top Welcome Card */}
           {showWelcome && (
           <div

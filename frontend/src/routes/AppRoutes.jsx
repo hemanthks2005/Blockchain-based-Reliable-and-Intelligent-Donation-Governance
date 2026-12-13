@@ -1,5 +1,5 @@
 import React from 'react';
-import { Routes, Route, Navigate, Outlet, useParams } from 'react-router-dom';
+import { Routes, Route, Navigate, useParams } from 'react-router-dom';
 import { AppLayout } from '../components/layouts/AppLayout';
 import { LandingPage } from '../pages/LandingPage';
 import { CampaignsListPage } from '../pages/CampaignsListPage';
@@ -11,14 +11,11 @@ import { BeneficiaryDashboard } from '../pages/BeneficiaryDashboard';
 import { AdminDashboard } from '../pages/AdminDashboard';
 import { ProtectedRoute } from '../components/common/ProtectedRoute';
 import { ROLES, useAuth } from '../context/AuthContext';
-import { VotingPage } from '../pages/VotingPage';
 import { DashboardLayout } from '../components/layouts/DashboardLayout';
-import { votingPath } from './votingPaths';
 
 function VotingRedirect() {
   const { role } = useAuth();
-  const { id } = useParams();
-  return <Navigate to={votingPath(role, id)} replace />;
+  return <Navigate to={role === ROLES.ADMIN ? '/admin#release' : role === ROLES.BENEFICIARY ? '/beneficiary' : '/donor'} replace />;
 }
 
 function CampaignDetailsRoute() {
@@ -48,18 +45,10 @@ export function AppRoutes() {
         <Route path="/register" element={<RegisterPage />} />
       </Route>
 
-      {/* Voting lives only in authenticated role-specific dashboards. */}
-      {Object.values(ROLES).map(role => (
-        <Route key={role} path={votingPath(role)} element={
-          <ProtectedRoute allowedRoles={[role]}>
-            <DashboardLayout activeTab="voting"><Outlet /></DashboardLayout>
-          </ProtectedRoute>
-        }>
-          <Route index element={<VotingPage />} />
-          <Route path=":id" element={<VotingPage />} />
-        </Route>
+      {/* Old voting links lead to the current campaign review workflow. */}
+      {['/admin/voting/*', '/donor/voting/*', '/beneficiary/voting/*', '/voting/*'].map(path => (
+        <Route key={path} path={path} element={<ProtectedRoute><VotingRedirect /></ProtectedRoute>} />
       ))}
-      <Route path="/voting/:id?" element={<ProtectedRoute><VotingRedirect /></ProtectedRoute>} />
 
       {/* Dedicated Dashboard Routes (Screens 3, 4, 5) with custom sidebar layout */}
       <Route path="/donor/campaigns/:id" element={

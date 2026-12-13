@@ -36,6 +36,12 @@ export function DonationTrackingModal({ isOpen, onClose, donation }) {
   const amount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: donation.currency || 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(donation.amount) || 0);
   return <div className="donor-detail-overlay" onClick={onClose}>
     <section ref={panel} className="donor-detail-panel" role="dialog" aria-modal="true" aria-labelledby="donation-detail-title" aria-describedby="donation-detail-description" onClick={event => event.stopPropagation()}>
+      {donation.refund && <div className="donor-refund-detail" role="status" style={{ padding: 16, background: '#f6f8fb', borderRadius: 12, marginBottom: 16 }}>
+        <strong>{donation.refund.status === 'COMPLETED' ? 'Refund completed' : 'Refund pending'}</strong>
+        <p>Amount: {new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(donation.refund.amount)}</p>
+        <p>{donation.refund.status === 'COMPLETED' ? 'The refund is recorded as completed.' : 'Your refund has been queued. The payment provider has not confirmed a return yet.'}</p>
+        {donation.refund.reference && <p>Refund reference: {donation.refund.reference}</p>}
+      </div>}
       <header className="donor-section-heading"><div><p className="donor-eyebrow">YOUR CONTRIBUTION</p><h2 id="donation-detail-title">Donation details</h2><p id="donation-detail-description">{donation.requestTitle || donation.requestId?.title || 'Campaign donation'}</p></div><button ref={closeButton} type="button" className="donor-button donor-button-light" onClick={onClose} aria-label="Close donation details">✕</button></header>
       <div className="donor-detail-amount"><strong>{amount}</strong><span className="donor-status donor-status-neutral">{statusLabels[donation.status] || 'Status unavailable'}</span></div>
       <dl className="donor-detail-fields"><div><dt>Beneficiary</dt><dd>{donation.beneficiaryName || 'Not recorded'}</dd></div><div><dt>Date</dt><dd>{formatDate(donation.createdAt)}</dd></div><div><dt>Payment method</dt><dd>{donation.paymentMethod || 'Not recorded'}</dd></div><div><dt>{onChain ? 'Transaction reference' : 'Payment reference'}</dt><dd><code>{reference || (donation.status === 'CREATED' ? 'Awaiting payment' : 'Not recorded')}</code></dd></div>

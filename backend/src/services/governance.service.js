@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { transaction, fail, objectId, ready } from './voting.service.js';
 import { getBeneficiaryById } from './beneficiary.service.js';
 import { GovernanceConfig } from '../models/GovernanceConfig.js';
+import { Donation } from '../models/Donation.js';
 import { User } from '../models/User.js';
 import { VotingSession } from '../models/VotingSession.js';
 import { campaignDonationTotals, campaignBallots, recordCampaignBallot, isGenuine } from './campaign-ballot.service.js';
@@ -70,6 +71,7 @@ export async function updateGovernanceConfig({ threshold, adminUserId }) {
       throw err;
     }
     await GovernanceConfig.findOneAndUpdate({ _id: 'governance' }, { reportThreshold: parsed }, { upsert: true, session: tx });
+    await GovernanceDispute.updateMany({ status: 'ACTIVE_CAMPAIGN' }, { $set: { threshold: parsed } }, { session: tx });
     await logGovernanceAudit({
       dbSession: tx,
       actorId: adminUserId,
@@ -392,6 +394,8 @@ export async function getDisputeDetails(campaignId, currentUserId, actorRole) {
   }
 
   const dispute = await findOrCreateDispute(campaignId, campaign);
+  const config = await getGovernanceConfig();
+  if (dispute.status === 'ACTIVE_CAMPAIGN') dispute.threshold = config.reportThreshold;
 
   // Calculate donor voting eligibility
   let isEligible = false;
@@ -414,8 +418,26 @@ export async function getDisputeDetails(campaignId, currentUserId, actorRole) {
     userVote = previous?.vote || null;
   }
 
+  let voterDetails;
+  if (actorRole === 'ADMIN') {
+    const donations = await Donation.find({ requestId: { $in: [String(campaignId), new mongoose.Types.ObjectId(campaignId)] },
+      status: { $in: ['CONFIRMED', 'ALLOCATED', 'COMPLETED'] }, amount: { $gt: 0 } }).select('donorId').lean();
+    const donorIds = [...new Set([...donations.map(d => String(d.donorId)), ...ballots.map(v => String(v.donorId))])].filter(id => /^[a-f\d]{24}$/i.test(id));
+    const users = await User.find({ _id: { $in: donorIds } }).select('name role status').lean();
+    const rows = users.filter(u => u.role === 'DONOR').map(u => {
+      const ballot = ballots.find(v => String(v.donorId) === String(u._id));
+      return { donorId: String(u._id), name: u.name, eligible: u.status === 'ACTIVE' && donations.some(d => String(d.donorId) === String(u._id)),
+        choice: ballot ? (isGenuine(ballot.vote) ? 'Genuine' : 'Fraud') : null, votedAt: ballot?.votedAt || null };
+    }).sort((a, b) => a.name.localeCompare(b.name));
+    const eligibleDonors = rows.filter(r => r.eligible).length;
+    voterDetails = { rows, eligibleDonors, totalVotes: ballots.length,
+      genuinePercentage: ballots.length ? Number((dispute.voting.approveWeight / ballots.length * 100).toFixed(1)) : 0,
+      fraudPercentage: ballots.length ? Number((dispute.voting.rejectWeight / ballots.length * 100).toFixed(1)) : 0 };
+  }
+
   return {
     campaign,
+    ...(actorRole === 'ADMIN' ? { voterDetails } : {}),
     dispute: safeDispute(dispute, actorRole === 'ADMIN'),
     eligibility: {
       isEligible,
@@ -521,7 +543,7 @@ async function finalizeDisputeInternal(campaignId, adminUserId, tx) {
 
   const dispute = await findOrCreateDispute(campaignId, campaign, tx);
 
-  if (!['VOTING_OPEN', 'EVIDENCE_SUBMITTED'].includes(dispute.status)) fail(409, 'Only open voting disputes can be finalized');
+  if (!['ACTIVE_CAMPAIGN', 'VOTING_OPEN', 'EVIDENCE_SUBMITTED'].includes(dispute.status)) fail(409, 'Only active campaign reviews or open voting disputes can be finalized');
   const ballots = await campaignBallots(campaignId, tx);
   if (!ballots.length) fail(409, 'Cannot resolve a dispute without any votes');
   const approveWeight = ballots.filter(v => isGenuine(v.vote)).length;
@@ -594,6 +616,7 @@ async function finalizeDisputeInternal(campaignId, adminUserId, tx) {
     // Queue real refunds for the payment/blockchain integration; never fabricate transactions.
     const campaignDonations = await donationService.getDonationsForCampaign(campaignId);
     const refundRecords = campaignDonations.filter(d => ['CONFIRMED', 'ALLOCATED', 'COMPLETED'].includes(d.status)).map(d => ({
+      donationId: d._id,
       donorId: d.donorId?._id || d.donorId,
       donorName: d.donorName || 'Donor',
       donorEmail: d.donorEmail,
@@ -647,20 +670,37 @@ async function finalizeDisputeInternal(campaignId, adminUserId, tx) {
  * 8. List all governance disputes
  */
 export async function getAllDisputes({ status, actorRole } = {}) {
+  const config = await getGovernanceConfig();
   if (isDbConnected()) {
     const filter = status ? { status } : {};
     const docs = await GovernanceDispute.find(filter)
       .populate('campaignId', 'title description requestedAmount approvedAmount collectedAmount status isFrozen')
       .populate('beneficiaryId', 'name')
       .sort({ updatedAt: -1 });
-    return Promise.all(docs.map(async doc => {
+    // Post-donation reviews exist even when nobody has reported the campaign.
+    // Include supported campaigns for admins without creating dispute records on reads.
+    if (actorRole === 'ADMIN' && (!status || status === 'ACTIVE_CAMPAIGN')) {
+      const supported = await Donation.distinct('requestId', { status: { $in: ['CONFIRMED', 'ALLOCATED', 'COMPLETED'] }, amount: { $gt: 0 } });
+      const known = new Set(docs.map(d => String(d.campaignId?._id || d.campaignId)));
+      const missing = supported.map(String).filter(id => /^[a-f\d]{24}$/i.test(id) && !known.has(id));
+      const campaigns = await FundRequest.find({ _id: { $in: missing } }).populate('beneficiaryId', 'name').lean();
+      for (const campaign of campaigns) docs.push(new GovernanceDispute({ campaignId: campaign._id, campaignTitle: campaign.title,
+        beneficiaryId: campaign.beneficiaryId?._id || campaign.beneficiaryId,
+        beneficiaryName: campaign.beneficiaryName || campaign.beneficiaryId?.name || 'Beneficiary',
+        status: 'ACTIVE_CAMPAIGN', threshold: config.reportThreshold, reportCount: 0, reports: [] }));
+    }
+    const results = await Promise.all(docs.map(async doc => {
+      if (doc.status === 'ACTIVE_CAMPAIGN') doc.threshold = config.reportThreshold;
       const ballots = await campaignBallots(doc.campaignId?._id || doc.campaignId);
       doc.voting.votes = ballots;
       doc.voting.approveWeight = ballots.filter(v => isGenuine(v.vote)).length;
       doc.voting.rejectWeight = ballots.length - doc.voting.approveWeight;
       doc.voting.totalWeight = ballots.length;
-      return safeDispute(doc, actorRole === 'ADMIN');
+      const result = safeDispute(doc, actorRole === 'ADMIN');
+      result.voting.lastVoteAt = ballots.length ? new Date(Math.max(...ballots.map(v => +new Date(v.votedAt)))).toISOString() : null;
+      return result;
     }));
+    return results.sort((a, b) => (+new Date(b.voting.lastVoteAt || b.updatedAt || b.createdAt) || 0) - (+new Date(a.voting.lastVoteAt || a.updatedAt || a.createdAt) || 0));
   } else {
     let list = Array.from(inMemoryDisputes.values());
     if (status) {
